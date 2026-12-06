@@ -1,0 +1,12 @@
+{
+  "corpus_coverage": {
+    "as_of": null,
+    "basis": "cadastral_partial",
+    "counties": 0,
+    "held_parcels": null,
+    "held_pct": null,
+    "note": "We hold near-complete coverage of the cadastral register, though not the whole of it and not live. We have no coverage measurement for the counties this query addresses, so how much we hold here is unknown.",
+    "source_parcels": null
+  },
+  "results": []
+}

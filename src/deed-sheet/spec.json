@@ -1,0 +1,819 @@
+{
+  "templateVersion": "2.2",
+  "sheets": [
+    {
+      "key": "tx",
+      "name": "Transakcje",
+      "columns": [
+        {
+          "id": "tx.lp",
+          "header": "Lp.",
+          "group": "tx",
+          "type": "n"
+        },
+        {
+          "id": "tx.deed_date",
+          "header": "Data aktu notarialnego",
+          "group": "tx",
+          "type": "d"
+        },
+        {
+          "id": "tx.id",
+          "header": "ID transakcji",
+          "group": "tx",
+          "type": "s"
+        },
+        {
+          "id": "tx.number",
+          "header": "Nr transakcji",
+          "group": "tx",
+          "type": "s"
+        },
+        {
+          "id": "tx.deed_signature",
+          "header": "Sygnatura aktu",
+          "group": "tx",
+          "type": "s"
+        },
+        {
+          "id": "tx.same_signature_count",
+          "header": "Liczba transakcji w tym akcie",
+          "group": "tx",
+          "type": "n"
+        },
+        {
+          "id": "tx.transaction_type",
+          "header": "Rodzaj transakcji",
+          "group": "tx",
+          "type": "s"
+        },
+        {
+          "id": "tx.market",
+          "header": "Rynek",
+          "group": "tx",
+          "type": "s"
+        },
+        {
+          "id": "tx.price_gross",
+          "header": "Cena transakcji brutto [zł]",
+          "group": "tx",
+          "type": "n",
+          "unit": "zł"
+        },
+        {
+          "id": "tx.vat",
+          "header": "VAT transakcji [zł]",
+          "group": "tx",
+          "type": "n",
+          "unit": "zł"
+        },
+        {
+          "id": "tx.price_net",
+          "header": "Cena netto [zł]",
+          "group": "tx",
+          "type": "n",
+          "unit": "zł"
+        },
+        {
+          "id": "tx.price_per_m2",
+          "header": "Cena za m² [zł/m²]",
+          "group": "tx",
+          "type": "n",
+          "unit": "zł/m²"
+        },
+        {
+          "id": "tx.price_per_m2_area",
+          "header": "Pow. podstawy ceny za m² [m²]",
+          "group": "tx",
+          "type": "n",
+          "unit": "m²"
+        },
+        {
+          "id": "tx.unit_area_sum",
+          "header": "Suma pow. lokali [m²]",
+          "group": "unit",
+          "type": "n",
+          "unit": "m²"
+        },
+        {
+          "id": "tx.unit_area_full",
+          "header": "Pow. lokali z udziałem 1/1 [m²]",
+          "group": "unit",
+          "type": "n",
+          "unit": "m²"
+        },
+        {
+          "id": "tx.unit_area_partial",
+          "header": "Pow. lokali z udziałem innym niż 1/1 [m²]",
+          "group": "unit",
+          "type": "n",
+          "unit": "m²"
+        },
+        {
+          "id": "tx.parcel_area_sum",
+          "header": "Suma pow. działek [m²]",
+          "group": "parcel",
+          "type": "n",
+          "unit": "m²"
+        },
+        {
+          "id": "tx.parcel_area_full",
+          "header": "Pow. działek z udziałem 1/1 [m²]",
+          "group": "parcel",
+          "type": "n",
+          "unit": "m²"
+        },
+        {
+          "id": "tx.parcel_area_partial",
+          "header": "Pow. działek z udziałem innym niż 1/1 [m²]",
+          "group": "parcel",
+          "type": "n",
+          "unit": "m²"
+        },
+        {
+          "id": "tx.voivodeship",
+          "header": "Województwo",
+          "group": "object",
+          "type": "s"
+        },
+        {
+          "id": "tx.county",
+          "header": "Powiat",
+          "group": "object",
+          "type": "s"
+        },
+        {
+          "id": "tx.municipality",
+          "header": "Gmina",
+          "group": "object",
+          "type": "s"
+        },
+        {
+          "id": "tx.precinct",
+          "header": "Nr obrębu",
+          "group": "object",
+          "type": "s"
+        },
+        {
+          "id": "tx.precinct_name",
+          "header": "Obręb",
+          "group": "object",
+          "type": "s"
+        },
+        {
+          "id": "tx.city",
+          "header": "Miejscowość",
+          "group": "object",
+          "type": "s"
+        },
+        {
+          "id": "tx.street",
+          "header": "Ulica",
+          "group": "object",
+          "type": "s"
+        },
+        {
+          "id": "tx.building_number",
+          "header": "Nr budynku",
+          "group": "object",
+          "type": "s"
+        },
+        {
+          "id": "tx.seller",
+          "header": "Sprzedający",
+          "group": "tx",
+          "type": "s"
+        },
+        {
+          "id": "tx.buyer",
+          "header": "Kupujący",
+          "group": "tx",
+          "type": "s"
+        },
+        {
+          "id": "tx.property_count",
+          "header": "Liczba nieruchomości",
+          "group": "prop",
+          "type": "n"
+        },
+        {
+          "id": "tx.property_types",
+          "header": "Typy nieruchomości",
+          "group": "prop",
+          "type": "s",
+          "list": true
+        },
+        {
+          "id": "tx.ownership_types",
+          "header": "Rodzaje prawa",
+          "group": "prop",
+          "type": "s",
+          "list": true
+        },
+        {
+          "id": "tx.shares",
+          "header": "Udziały",
+          "group": "prop",
+          "type": "s",
+          "list": true
+        },
+        {
+          "id": "tx.property_prices",
+          "header": "Ceny nieruchomości brutto [zł]",
+          "group": "prop",
+          "type": "n",
+          "unit": "zł",
+          "list": true
+        },
+        {
+          "id": "tx.vat_properties_sum",
+          "header": "VAT w nieruchomościach (suma) [zł]",
+          "group": "prop",
+          "type": "n",
+          "unit": "zł"
+        },
+        {
+          "id": "tx.property_areas",
+          "header": "Pow. gruntu z aktu [m²]",
+          "group": "prop",
+          "type": "n",
+          "unit": "m²",
+          "list": true
+        },
+        {
+          "id": "tx.parcel_count",
+          "header": "Liczba działek",
+          "group": "parcel",
+          "type": "n"
+        },
+        {
+          "id": "tx.parcel_ids",
+          "header": "ID działek",
+          "group": "parcel",
+          "type": "s"
+        },
+        {
+          "id": "tx.parcel_land_use",
+          "header": "Działka: użytek",
+          "group": "parcel",
+          "type": "s"
+        },
+        {
+          "id": "tx.parcel_mpzp",
+          "header": "Działka: MPZP",
+          "group": "parcel",
+          "type": "s"
+        },
+        {
+          "id": "tx.building_count",
+          "header": "Liczba budynków",
+          "group": "building",
+          "type": "n"
+        },
+        {
+          "id": "tx.building_id",
+          "header": "Budynek: ID",
+          "group": "building",
+          "type": "s"
+        },
+        {
+          "id": "tx.building_type",
+          "header": "Budynek: typ",
+          "group": "building",
+          "type": "s"
+        },
+        {
+          "id": "tx.unit_count",
+          "header": "Liczba lokali",
+          "group": "unit",
+          "type": "n"
+        },
+        {
+          "id": "tx.unit_ids",
+          "header": "ID lokali",
+          "group": "unit",
+          "type": "s"
+        },
+        {
+          "id": "tx.unit_function",
+          "header": "Lokal: funkcja",
+          "group": "unit",
+          "type": "s"
+        },
+        {
+          "id": "tx.unit_ancillary_area",
+          "header": "Lokal: pow. przynależna [m²]",
+          "group": "unit",
+          "type": "n",
+          "unit": "m²"
+        },
+        {
+          "id": "tx.unit_rooms",
+          "header": "Lokal: izby",
+          "group": "unit",
+          "type": "n"
+        },
+        {
+          "id": "tx.unit_floor",
+          "header": "Lokal: piętro",
+          "group": "unit",
+          "type": "n"
+        },
+        {
+          "id": "tx.notes",
+          "header": "Uwagi",
+          "group": "tx",
+          "type": "s"
+        }
+      ]
+    },
+    {
+      "key": "prop",
+      "name": "Nieruchomości",
+      "columns": [
+        {
+          "id": "prop.tx_lp",
+          "header": "Lp.",
+          "group": "tx",
+          "type": "n"
+        },
+        {
+          "id": "prop.tx_id",
+          "header": "ID transakcji",
+          "group": "tx",
+          "type": "s"
+        },
+        {
+          "id": "prop.lp",
+          "header": "Lp. nieruchomości",
+          "group": "prop",
+          "type": "n"
+        },
+        {
+          "id": "prop.property_type",
+          "header": "Typ nieruchomości",
+          "group": "prop",
+          "type": "s"
+        },
+        {
+          "id": "prop.ownership_type",
+          "header": "Rodzaj prawa",
+          "group": "prop",
+          "type": "s"
+        },
+        {
+          "id": "prop.share",
+          "header": "Udział",
+          "group": "prop",
+          "type": "s"
+        },
+        {
+          "id": "prop.price_gross",
+          "header": "Cena nieruchomości brutto [zł]",
+          "group": "prop",
+          "type": "n",
+          "unit": "zł"
+        },
+        {
+          "id": "prop.vat",
+          "header": "VAT [zł]",
+          "group": "prop",
+          "type": "n",
+          "unit": "zł"
+        },
+        {
+          "id": "prop.area",
+          "header": "Pow. gruntu z aktu",
+          "group": "prop",
+          "type": "n",
+          "unit": "wg pliku"
+        },
+        {
+          "id": "prop.area_unit",
+          "header": "Jednostka wg pliku",
+          "group": "prop",
+          "type": "s",
+          "unit": "wg pliku"
+        },
+        {
+          "id": "prop.area_note",
+          "header": "Uwaga do powierzchni",
+          "group": "prop",
+          "type": "s"
+        },
+        {
+          "id": "prop.parcel_count",
+          "header": "Liczba działek",
+          "group": "parcel",
+          "type": "n"
+        },
+        {
+          "id": "prop.building_count",
+          "header": "Liczba budynków",
+          "group": "building",
+          "type": "n"
+        },
+        {
+          "id": "prop.unit_count",
+          "header": "Liczba lokali",
+          "group": "unit",
+          "type": "n"
+        }
+      ]
+    },
+    {
+      "key": "obj",
+      "name": "Obiekty",
+      "columns": [
+        {
+          "id": "obj.tx_lp",
+          "header": "Lp.",
+          "group": "tx",
+          "type": "n"
+        },
+        {
+          "id": "obj.tx_id",
+          "header": "ID transakcji",
+          "group": "tx",
+          "type": "s"
+        },
+        {
+          "id": "obj.property_lp",
+          "header": "Lp. nieruchomości",
+          "group": "prop",
+          "type": "n"
+        },
+        {
+          "id": "obj.kind",
+          "header": "Typ obiektu",
+          "group": "object",
+          "type": "s",
+          "states": [
+            "działka",
+            "budynek",
+            "lokal"
+          ]
+        },
+        {
+          "id": "obj.id",
+          "header": "ID obiektu",
+          "group": "object",
+          "type": "s"
+        },
+        {
+          "id": "obj.sum_once",
+          "header": "Do sumowania",
+          "group": "object",
+          "type": "s",
+          "states": [
+            "tak",
+            "nie"
+          ]
+        },
+        {
+          "id": "obj.area",
+          "header": "Powierzchnia",
+          "group": "object",
+          "type": "n",
+          "unit": "wg pliku"
+        },
+        {
+          "id": "obj.area_unit",
+          "header": "Jednostka wg pliku",
+          "group": "object",
+          "type": "s",
+          "unit": "wg pliku"
+        },
+        {
+          "id": "obj.area_m2",
+          "header": "Powierzchnia [m²]",
+          "group": "object",
+          "type": "n",
+          "unit": "m²"
+        },
+        {
+          "id": "obj.price",
+          "header": "Cena składowej [zł]",
+          "group": "object",
+          "type": "n",
+          "unit": "zł"
+        },
+        {
+          "id": "obj.vat",
+          "header": "VAT [zł]",
+          "group": "object",
+          "type": "n",
+          "unit": "zł"
+        },
+        {
+          "id": "obj.city",
+          "header": "Miejscowość",
+          "group": "object",
+          "type": "s"
+        },
+        {
+          "id": "obj.street",
+          "header": "Ulica",
+          "group": "object",
+          "type": "s"
+        },
+        {
+          "id": "obj.building_number",
+          "header": "Nr budynku",
+          "group": "object",
+          "type": "s"
+        },
+        {
+          "id": "obj.land_use",
+          "header": "Użytek gruntowy",
+          "group": "parcel",
+          "type": "s"
+        },
+        {
+          "id": "obj.mpzp",
+          "header": "Przeznaczenie MPZP",
+          "group": "parcel",
+          "type": "s"
+        },
+        {
+          "id": "obj.building_type",
+          "header": "Typ budynku",
+          "group": "building",
+          "type": "s"
+        },
+        {
+          "id": "obj.usable_area",
+          "header": "Pow. użytkowa budynku",
+          "group": "building",
+          "type": "n",
+          "unit": "wg pliku"
+        },
+        {
+          "id": "obj.usable_unit",
+          "header": "Jednostka pow. użytkowej",
+          "group": "building",
+          "type": "s",
+          "unit": "wg pliku"
+        },
+        {
+          "id": "obj.unit_function",
+          "header": "Funkcja lokalu",
+          "group": "unit",
+          "type": "s"
+        },
+        {
+          "id": "obj.ancillary_area",
+          "header": "Pow. przynależna",
+          "group": "unit",
+          "type": "n",
+          "unit": "wg pliku"
+        },
+        {
+          "id": "obj.ancillary_unit",
+          "header": "Jednostka pow. przynależnej",
+          "group": "unit",
+          "type": "s",
+          "unit": "wg pliku"
+        },
+        {
+          "id": "obj.rooms",
+          "header": "Liczba izb",
+          "group": "unit",
+          "type": "n"
+        },
+        {
+          "id": "obj.floor",
+          "header": "Piętro",
+          "group": "unit",
+          "type": "n"
+        }
+      ]
+    }
+  ],
+  "cellStates": {
+    "empty": null,
+    "gated": {
+      "cell": "GATED",
+      "markerText": "w planie Standard"
+    }
+  },
+  "crossSheet": {
+    "rules": [
+      {
+        "id": "child_has_parent",
+        "text": "every ID transakcji of Nieruchomości and Obiekty is a row of Transakcje with the same Lp."
+      },
+      {
+        "id": "object_has_property",
+        "text": "every (ID transakcji, Lp. nieruchomości) of Obiekty is a row of Nieruchomości"
+      },
+      {
+        "id": "property_count",
+        "text": "the Nieruchomości rows of a transaction number Liczba nieruchomości"
+      },
+      {
+        "id": "object_counts",
+        "text": "the distinct ID obiektu of a type in Obiekty number Liczba działek, Liczba budynków and Liczba lokali"
+      },
+      {
+        "id": "list_slots",
+        "text": "each list column of Transakcje has Liczba nieruchomości positions when that is 2 or more"
+      },
+      {
+        "id": "not_loaded_no_children",
+        "text": "a transaction whose deed data is not loaded (input state) has no Nieruchomości and no Obiekty rows"
+      },
+      {
+        "id": "area_m2",
+        "text": "Powierzchnia [m²] is Powierzchnia x 10000 for ha, equal to Powierzchnia for m2 and empty for another or missing unit"
+      },
+      {
+        "id": "sum_once",
+        "text": "of the Obiekty rows of one ID obiektu in a transaction the first has Do sumowania tak and the others nie"
+      }
+    ],
+    "countsNotComparedFor": "rows whose input is not loaded or has an uncertain split (a dangling property or an uncertain count basis) and whose count cells are empty",
+    "fixtureRowOrder": "Obiekty rows are compared ordered by Lp., then Lp. nieruchomości, keeping the source order inside one property",
+    "objectOrderColumns": {
+      "lists": [
+        "tx.parcel_ids",
+        "tx.building_id",
+        "tx.unit_ids",
+        "tx.precinct_name",
+        "tx.parcel_land_use",
+        "tx.parcel_mpzp",
+        "tx.building_type",
+        "tx.unit_function",
+        "tx.unit_ancillary_area",
+        "tx.unit_rooms",
+        "tx.unit_floor"
+      ],
+      "first": [
+        "tx.city",
+        "tx.street",
+        "tx.building_number",
+        "obj.sum_once"
+      ]
+    }
+  },
+  "labels": {
+    "transactionType": {
+      "1": "wolny rynek",
+      "2": "Zamiana",
+      "3": "sprzedaż przetargowa",
+      "4": "sprzedaż bezprzetargowa",
+      "5": "sprzedaż z zastosowaniem bonifikaty",
+      "6": "Wywłaszczenie",
+      "7": "Oddanie w użytkowanie wieczyste",
+      "8": "Inne przeniesienie własności",
+      "9": "sprzedaż na cel publiczny",
+      "10": "sprzedaż w postępowaniu egzekucyjnym"
+    },
+    "marketType": {
+      "1": "rynek pierwotny",
+      "2": "rynek wtórny"
+    },
+    "party": {
+      "1": "Skarb Państwa",
+      "2": "jednostka samorządu terytorialnego",
+      "3": "osoba fizyczna",
+      "4": "osoba prawna inna niż Skarb Państwa i jednostka samorządu terytorialnego",
+      "5": "Spółdzielnia",
+      "6": "Państwowa osoba prawna",
+      "7": "Inna osoba prawna"
+    },
+    "ownershipType": {
+      "1": "własność nieruchomości gruntowej",
+      "2": "użytkowanie wieczyste",
+      "3": "Spółdzielcze prawo własności",
+      "4": "Sprzedaż lokalu",
+      "5": "Prawo własności",
+      "6": "własność lokalu wraz z prawem związanym do nieruchomości wspólnej",
+      "7": "własność budynku wraz z prawem związanym",
+      "8": "użytkowanie wieczyste"
+    },
+    "propertyType": {
+      "1": "gruntowa niezabudowana",
+      "2": "budynkowa",
+      "3": "gruntowa zabudowana",
+      "4": "lokalowa"
+    },
+    "landUse": {
+      "gruntyRolne": "grunty rolne",
+      "gruntyLesne": "grunty leśne",
+      "gruntyZabudowaneIZurbanizowane": "grunty zabudowane i zurbanizowane",
+      "terenyKomunikacyjne": "tereny komunikacyjne",
+      "inne": "inne"
+    },
+    "mpzp": {
+      "BP": "brak MPZP lub WZ",
+      "MN": "budownictwo mieszkaniowe jednorodzinne",
+      "MW": "budownictwo mieszkaniowe wielorodzinne",
+      "U": "teren zabudowy usługowej",
+      "US": "teren sportu i rekreacji",
+      "UC": "tereny rozmieszczenia obiektów handlowych o powierzchni sprzedaży powyżej 2000 m²",
+      "R": "tereny rolnicze",
+      "RU": "teren obsługi produkcji w gospodarstwach rolnych",
+      "RM": "teren zabudowy zagrodowej gospodarstw rolnych",
+      "P": "teren obiektów produkcyjnych oraz składów i magazynów",
+      "PG": "obszar i teren górniczy",
+      "ZN": "teren zieleni objęty formą ochrony przyrody",
+      "ZL": "las",
+      "ZP": "tereny zieleni urządzonej",
+      "ZD": "teren ogrodów działkowych",
+      "ZC": "cmentarz",
+      "WM": "teren wód powierzchniowych morskich",
+      "WS": "teren wód powierzchniowych śródlądowych",
+      "KD": "tereny dróg publicznych",
+      "KDW": "tereny dróg wewnętrznych",
+      "KW": "teren komunikacji wodnej (szlak wodny)",
+      "TIT": "teren infrastruktury technicznej",
+      "INN": "inne nie wymienione",
+      "WZ": "decyzja o warunkach zabudowy",
+      "brakMPZPLubWZ": "brak MPZP lub WZ",
+      "budownictwoMieszkanioweJednorodzinne": "budownictwo mieszkaniowe jednorodzinne",
+      "budownictwoMieszkanioweWielorodzinne": "budownictwo mieszkaniowe wielorodzinne",
+      "terenZabudowyUslugowej": "teren zabudowy usługowej",
+      "terenSportuIRekreacji": "teren sportu i rekreacji",
+      "terenRozmieszczeniaDuzychObiektowHandlowych": "tereny rozmieszczenia obiektów handlowych o powierzchni sprzedaży powyżej 2000 m²",
+      "terenRolniczy": "tereny rolnicze",
+      "terenObslugiProdukcjiWGospodarstwachRolnych": "teren obsługi produkcji w gospodarstwach rolnych",
+      "terenZabudowyZagrodowejGospodarstwRolnych": "teren zabudowy zagrodowej gospodarstw rolnych",
+      "terenObiektowProdukcyjnychSkladowIMagazynow": "teren obiektów produkcyjnych oraz składów i magazynów",
+      "obszarITerenGorniczy": "obszar i teren górniczy",
+      "terenZieleniObjetyFormaOchronyPrzyrody": "teren zieleni objęty formą ochrony przyrody",
+      "las": "las",
+      "terenZieleniUrzadzonej": "tereny zieleni urządzonej",
+      "terenOgrodowDzialkowych": "teren ogrodów działkowych",
+      "cmentarz": "cmentarz",
+      "terenWodPowierzchniowychMorskich": "teren wód powierzchniowych morskich",
+      "terenWodPowierzchniowychSrodladowych": "teren wód powierzchniowych śródlądowych",
+      "terenDrogPublicznych": "tereny dróg publicznych",
+      "terenDrogWewnetrznych": "tereny dróg wewnętrznych",
+      "terenKomunikacjiWodnejSzlakWodny": "teren komunikacji wodnej (szlak wodny)",
+      "terenInfrastrukturyTechnicznej": "teren infrastruktury technicznej",
+      "innyNiewymieniony": "inne nie wymienione",
+      "decyzjaWarunkiZabudowy": "decyzja o warunkach zabudowy"
+    },
+    "buildingType": {
+      "110": "mieszkalny",
+      "121": "handlowo-usługowy",
+      "122": "przemysłowy",
+      "123": "transportu i łączności",
+      "124": "biurowy",
+      "125": "zbiorniki, silosy, magazyny",
+      "126": "sportu i oświaty",
+      "127": "gospodarczy",
+      "128": "szpitalny",
+      "129": "inny niemieszkalny"
+    },
+    "unitFunction": {
+      "1": "mieszkalna",
+      "2": "handlowo-usługowa",
+      "3": "biurowa",
+      "4": "produkcyjna",
+      "5": "garaż",
+      "6": "inna niemieszkalna"
+    },
+    "voivodeship": {
+      "10": "łódzkie",
+      "12": "małopolskie",
+      "14": "mazowieckie",
+      "16": "opolskie",
+      "18": "podkarpackie",
+      "20": "podlaskie",
+      "22": "pomorskie",
+      "24": "śląskie",
+      "26": "świętokrzyskie",
+      "28": "warmińsko-mazurskie",
+      "30": "wielkopolskie",
+      "32": "zachodniopomorskie",
+      "02": "dolnośląskie",
+      "04": "kujawsko-pomorskie",
+      "06": "lubelskie",
+      "08": "lubuskie"
+    }
+  },
+  "notes": {
+    "price": {
+      "zeroTx": "cena transakcji 0 w RCN",
+      "zeroProperty": "cena części nieruchomości 0 w RCN, kwota w cenie transakcji",
+      "belowFloor": "cena poniżej 5 000 zł, do sprawdzenia w akcie",
+      "sumMismatch": "cena transakcji różni się od sumy cen nieruchomości, do sprawdzenia w akcie",
+      "vatMissing": "brak danych o VAT (rynek pierwotny)",
+      "vatTx": "VAT transakcji w pliku",
+      "vatProperties": "VAT nieruchomości w pliku",
+      "vatObjects": "VAT składowych w pliku",
+      "rate": "stawka",
+      "unknown": "nie wiadomo, czy kwota, czy stawka",
+      "more": "i inne"
+    },
+    "area": {
+      "assumedM2": "pow. gruntu podana w ha, przyjęta jako m²"
+    },
+    "state": {
+      "uncertain": "podział na nieruchomości niepewny",
+      "notLoaded": "szczegóły aktu nie zostały wczytane, dane z wyszukiwarki"
+    }
+  }
+}

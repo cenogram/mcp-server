@@ -22,7 +22,7 @@ export function formatCreditFooter(...infos: (CreditInfo | null)[]): string {
   }
 
   const refundNote = refunded > 0 ? `, ${refunded} refunded` : "";
-  let footer = `\n---\nAPI tokens: ${balance} remaining as of this call (query cost: ${cost}${refundNote})`;
+  let footer = `\n---\nAPI tokens: ${balance} left (cost ${cost}${refundNote})`;
   if (balance < PARCEL_REPORT_COST) {
     footer += `\nLow balance: ${balance} ${balance === 1 ? "token" : "tokens"} left - a parcel report costs ${PARCEL_REPORT_COST}; free tools: ${freeToolNames().join(", ")}`;
   }

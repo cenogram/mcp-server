@@ -1,30 +1,132 @@
 name: Publish to npm
+# Publishes only a commit that carries a Release-Payload trailer matching its tree.
+# Every stage checks current state first, so a failed run is resumed by dispatching it again.
 on:
-  release:
-    types: [published]
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to publish or finish (X.Y.Z)
+        required: true
+        type: string
 
 jobs:
-  publish:
+  resolve:
+    if: github.repository == 'cenogram/mcp-server'
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      id-token: write
+    outputs:
+      action: ${{ steps.resolve.outputs.action }}
+      version: ${{ steps.resolve.outputs.version }}
+      sha: ${{ steps.resolve.outputs.sha }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - id: resolve
+        env:
+          EVENT: ${{ github.event_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+          PUSH_SHA: ${{ github.sha }}
+        run: node scripts/release-state.mjs resolve >> "$GITHUB_OUTPUT"
+
+  publish:
+    needs: resolve
+    if: github.repository == 'cenogram/mcp-server' && needs.resolve.outputs.action == 'publish'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: publish-${{ needs.resolve.outputs.version }}
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      id-token: write
+    env:
+      VERSION: ${{ needs.resolve.outputs.version }}
+      SHA: ${{ needs.resolve.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.resolve.outputs.sha }}
+          fetch-depth: 0
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 24
           registry-url: https://registry.npmjs.org
-      - run: npm ci
-      # Build first: part of the suite only runs against dist/, and skips itself when it is absent.
-      - run: npm run build
-      - run: npm test
-      - name: Verify tag matches package version
+      # State is read after the concurrency lock is held, so a parallel run cannot leave it stale.
+      - name: Plan stages
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          PKG_VERSION=$(node -p "require('./package.json').version")
-          TAG_VERSION=${GITHUB_REF_NAME#v}
-          if [ "$PKG_VERSION" != "$TAG_VERSION" ]; then
-            echo "Tag $TAG_VERSION does not match package.json $PKG_VERSION"
-            exit 1
-          fi
-      - run: npm publish --provenance --access public
+          node scripts/release-state.mjs plan > "$RUNNER_TEMP/plan.txt"
+          cat "$RUNNER_TEMP/plan.txt"
+          cat "$RUNNER_TEMP/plan.txt" >> "$GITHUB_OUTPUT"
+      - if: steps.plan.outputs.npm == 'true'
+        run: npm ci
+      # Build first: part of the suite only runs against dist/, and skips itself when it is absent.
+      - if: steps.plan.outputs.npm == 'true'
+        run: npm run build
+      - if: steps.plan.outputs.npm == 'true'
+        run: npm test
+      - name: Tag
+        if: steps.plan.outputs.tag == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/v$VERSION" -f "sha=$SHA"
+      - name: GitHub release
+        if: steps.plan.outputs.release == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          node scripts/release-state.mjs notes > "$RUNNER_TEMP/notes.md"
+          gh release create "v$VERSION" --verify-tag --title "v$VERSION" --notes-file "$RUNNER_TEMP/notes.md"
+      - name: npm publish
+        if: steps.plan.outputs.npm == 'true'
+        run: npm publish --provenance --access public
+      - name: Verify provenance
+        run: node scripts/release-state.mjs verify
+      - name: Smoke test published package
+        working-directory: ${{ runner.temp }}
+        env:
+          CENOGRAM_API_KEY: smoke
+          NPM_CONFIG_USERCONFIG: /dev/null
+        run: |
+          for _ in 1 2 3 4 5; do
+            out=$(printf '%s\n' \
+              '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"smoke","version":"0"}}}' \
+              '{"jsonrpc":"2.0","method":"notifications/initialized"}' \
+              '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' \
+              | timeout 120 npx -y "@cenogram/mcp-server@$VERSION") || true
+            if grep -q '"tools":\[{"name"' <<<"$out" && grep -qF "\"version\":\"$VERSION\"" <<<"$out"; then
+              echo "tools/list answered by $VERSION"
+              exit 0
+            fi
+            sleep 20
+          done
+          echo "published package did not answer tools/list"
+          exit 1
+      - name: Install registry publisher
+        if: steps.plan.outputs.registry == 'true'
+        env:
+          PUBLISHER_VERSION: v1.8.21
+          PUBLISHER_SHA256: ca2e5b24e8fc2718be4bb58ab086b39b7d60c79840c24b2057bc3f36d6ab2a59
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/mcp-publisher.tar.gz" \
+            "https://github.com/modelcontextprotocol/registry/releases/download/$PUBLISHER_VERSION/mcp-publisher_linux_amd64.tar.gz"
+          echo "$PUBLISHER_SHA256  $RUNNER_TEMP/mcp-publisher.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/mcp-publisher.tar.gz" -C "$RUNNER_TEMP" mcp-publisher
+      - name: Publish to MCP registry
+        if: steps.plan.outputs.registry == 'true'
+        env:
+          MCP_PRIVATE_KEY: ${{ secrets.MCP_REGISTRY_KEY }}
+        # DNS login only (never http); the secret is the raw hex private key.
+        run: |
+          "$RUNNER_TEMP/mcp-publisher" login dns --domain cenogram.pl --private-key "$MCP_PRIVATE_KEY"
+          "$RUNNER_TEMP/mcp-publisher" publish server.json

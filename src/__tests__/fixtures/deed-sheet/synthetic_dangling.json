@@ -1,0 +1,34 @@
+{
+  "templateVersion": "2.2",
+  "case": "synthetic_dangling",
+  "description": "A property reference that points outside the file keeps the price and the lists but empties the counts, sums and single-object columns, and the split is uncertain. The second transaction is uncertain with a count: the counts are compared there.",
+  "input": [
+    {"id":"SYN-D-1"},
+    {"id":"SYN-D-2"}
+  ],
+  "expected": {
+    "Transakcje": {
+      "headers": ["Lp.","Data aktu notarialnego","ID transakcji","Nr transakcji","Sygnatura aktu","Liczba transakcji w tym akcie","Rodzaj transakcji","Rynek","Cena transakcji brutto [zł]","VAT transakcji [zł]","Cena netto [zł]","Cena za m² [zł/m²]","Pow. podstawy ceny za m² [m²]","Suma pow. lokali [m²]","Pow. lokali z udziałem 1/1 [m²]","Pow. lokali z udziałem innym niż 1/1 [m²]","Suma pow. działek [m²]","Pow. działek z udziałem 1/1 [m²]","Pow. działek z udziałem innym niż 1/1 [m²]","Województwo","Powiat","Gmina","Nr obrębu","Obręb","Miejscowość","Ulica","Nr budynku","Sprzedający","Kupujący","Liczba nieruchomości","Typy nieruchomości","Rodzaje prawa","Udziały","Ceny nieruchomości brutto [zł]","VAT w nieruchomościach (suma) [zł]","Pow. gruntu z aktu [m²]","Liczba działek","ID działek","Działka: użytek","Działka: MPZP","Liczba budynków","Budynek: ID","Budynek: typ","Liczba lokali","ID lokali","Lokal: funkcja","Lokal: pow. przynależna [m²]","Lokal: izby","Lokal: piętro","Uwagi"],
+      "rows": [
+        [{"t":"n","v":"1"},{"t":"d","v":"2024-03-15"},{"t":"s","v":"SYN-D-1"},null,null,null,{"t":"s","v":"wolny rynek"},{"t":"s","v":"rynek wtórny"},{"t":"n","v":"150000.00"},{"t":"n","v":"12195.12"},{"t":"n","v":"137804.88"},null,null,null,null,null,null,null,null,{"t":"s","v":"małopolskie"},{"t":"s","v":"Kraków"},{"t":"s","v":"Kraków-Podgórze"},{"t":"s","v":"0053"},null,null,null,null,{"t":"s","v":"osoba fizyczna"},{"t":"s","v":"osoba fizyczna"},null,{"t":"s","v":"gruntowa zabudowana"},{"t":"s","v":"własność nieruchomości gruntowej"},{"t":"s","v":"1/1"},{"t":"n","v":"100000.00"},null,{"t":"n","v":"1000"},null,{"t":"s","v":"126104_9.0053.300"},null,null,null,null,null,null,null,null,null,null,null,{"t":"s","v":"podział na nieruchomości niepewny"}],
+        [{"t":"n","v":"2"},{"t":"d","v":"2024-03-15"},{"t":"s","v":"SYN-D-2"},null,null,null,{"t":"s","v":"wolny rynek"},{"t":"s","v":"rynek wtórny"},{"t":"n","v":"60000.00"},null,null,null,null,null,null,null,{"t":"n","v":"300"},{"t":"n","v":"0"},{"t":"n","v":"300"},{"t":"s","v":"małopolskie"},{"t":"s","v":"Kraków"},{"t":"s","v":"Kraków-Podgórze"},{"t":"s","v":"0053"},null,null,null,null,{"t":"s","v":"osoba fizyczna"},{"t":"s","v":"osoba fizyczna"},{"t":"n","v":"2"},{"t":"s","v":"gruntowa niezabudowana; gruntowa niezabudowana"},{"t":"s","v":"własność nieruchomości gruntowej; własność nieruchomości gruntowej"},{"t":"s","v":"1/2; 1/2"},{"t":"s","v":"30000,00; 30000,00"},null,{"t":"s","v":"-; -"},{"t":"n","v":"2"},{"t":"s","v":"126104_9.0053.301; 126104_9.0053.302"},null,null,{"t":"n","v":"0"},null,null,{"t":"n","v":"0"},null,null,null,null,null,{"t":"s","v":"podział na nieruchomości niepewny"}]
+      ]
+    },
+    "Nieruchomości": {
+      "headers": ["Lp.","ID transakcji","Lp. nieruchomości","Typ nieruchomości","Rodzaj prawa","Udział","Cena nieruchomości brutto [zł]","VAT [zł]","Pow. gruntu z aktu","Jednostka wg pliku","Uwaga do powierzchni","Liczba działek","Liczba budynków","Liczba lokali"],
+      "rows": [
+        [{"t":"n","v":"1"},{"t":"s","v":"SYN-D-1"},{"t":"n","v":"1"},{"t":"s","v":"gruntowa zabudowana"},{"t":"s","v":"własność nieruchomości gruntowej"},{"t":"s","v":"1/1"},{"t":"n","v":"100000.00"},null,{"t":"n","v":"0.1000"},{"t":"s","v":"ha"},null,{"t":"n","v":"1"},{"t":"n","v":"0"},{"t":"n","v":"0"}],
+        [{"t":"n","v":"2"},{"t":"s","v":"SYN-D-2"},{"t":"n","v":"1"},{"t":"s","v":"gruntowa niezabudowana"},{"t":"s","v":"własność nieruchomości gruntowej"},{"t":"s","v":"1/2"},{"t":"n","v":"30000.00"},null,null,null,null,{"t":"n","v":"1"},{"t":"n","v":"0"},{"t":"n","v":"0"}],
+        [{"t":"n","v":"2"},{"t":"s","v":"SYN-D-2"},{"t":"n","v":"2"},{"t":"s","v":"gruntowa niezabudowana"},{"t":"s","v":"własność nieruchomości gruntowej"},{"t":"s","v":"1/2"},{"t":"n","v":"30000.00"},null,null,null,null,{"t":"n","v":"1"},{"t":"n","v":"0"},{"t":"n","v":"0"}]
+      ]
+    },
+    "Obiekty": {
+      "headers": ["Lp.","ID transakcji","Lp. nieruchomości","Typ obiektu","ID obiektu","Do sumowania","Powierzchnia","Jednostka wg pliku","Powierzchnia [m²]","Cena składowej [zł]","VAT [zł]","Miejscowość","Ulica","Nr budynku","Użytek gruntowy","Przeznaczenie MPZP","Typ budynku","Pow. użytkowa budynku","Jednostka pow. użytkowej","Funkcja lokalu","Pow. przynależna","Jednostka pow. przynależnej","Liczba izb","Piętro"],
+      "rows": [
+        [{"t":"n","v":"1"},{"t":"s","v":"SYN-D-1"},{"t":"n","v":"1"},{"t":"s","v":"działka"},{"t":"s","v":"126104_9.0053.300"},{"t":"s","v":"tak"},{"t":"n","v":"0.1000"},{"t":"s","v":"ha"},{"t":"n","v":"1000"},null,null,null,null,null,null,null,null,null,null,null,null,null,null,null],
+        [{"t":"n","v":"2"},{"t":"s","v":"SYN-D-2"},{"t":"n","v":"1"},{"t":"s","v":"działka"},{"t":"s","v":"126104_9.0053.301"},{"t":"s","v":"tak"},{"t":"n","v":"100"},{"t":"s","v":"m2"},{"t":"n","v":"100"},null,null,null,null,null,null,null,null,null,null,null,null,null,null,null],
+        [{"t":"n","v":"2"},{"t":"s","v":"SYN-D-2"},{"t":"n","v":"2"},{"t":"s","v":"działka"},{"t":"s","v":"126104_9.0053.302"},{"t":"s","v":"tak"},{"t":"n","v":"200"},{"t":"s","v":"m2"},{"t":"n","v":"200"},null,null,null,null,null,null,null,null,null,null,null,null,null,null,null]
+      ]
+    }
+  }
+}

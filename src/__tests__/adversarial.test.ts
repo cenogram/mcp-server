@@ -18,7 +18,7 @@ import {
 //   • resolveDistrict / stripDiacritics / buildNormalizedMap: RCN-branch primitives, untouched by the
 //     merge and still live → KEPT (category a). Removing them would only shrink coverage.
 //   • filterByLocation / tryResolveCityKey: the exact functions the merged tool calls for its RCN
-//     sub-branch (tools.ts) and had ZERO adversarial coverage → ADDED below (category b).
+//     sub-branch (tools/locations.ts) → adversarial cases below (category b).
 
 const SAMPLE_DISTRICTS = [
   "Kraków-Podgórze",
@@ -331,7 +331,7 @@ describe("stripDiacritics — regex boundary", () => {
 
 // ── Merged list_locations RCN sub-branch — adversarial ─────────────
 // filterByLocation is what the merged tool runs over /api/districts for non-city-key queries
-// (tools.ts), and tryResolveCityKey is the zero-round-trip path for Warszawa/Kraków/Łódź. Both feed
+// (tools/locations.ts), and tryResolveCityKey is the zero-round-trip path for Warszawa/Kraków/Łódź. Both feed
 // the dedup against the TERYT side, so their robustness gates the whole merged answer.
 describe("filterByLocation — adversarial (merged RCN sub-branch)", () => {
   const DISTRICTS = ["Wola", "Wolica", "Mokotów", "Śródmieście", "Kraków-Podgórze", "Bełchatów"];

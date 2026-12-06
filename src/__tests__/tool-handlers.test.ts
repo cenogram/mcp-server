@@ -1,10 +1,13 @@
 import { describe, it, expect, vi, beforeAll, afterAll, beforeEach, afterEach } from "vitest";
+import { readFileSync, writeFileSync } from "node:fs";
 import { findGuardToken } from "./guard-tokens.js";
+import { BASELINE_CASES, SQUARE_POLYGON, sizeGuardCases, queueCase, type HandlerCase } from "./fixtures/compact-fixtures.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import type {
   TransactionsResponse,
   TransactionsSummary,
+  YearSeriesSummary,
   StatsResponse,
   PricePerM2Row,
   HistogramBin,
@@ -13,6 +16,8 @@ import type {
   ParcelListResponse,
   StreetListResponse,
   ParcelLandClassResponse,
+  ParcelMpzpResponse,
+  ParcelReportResponse,
   ParcelFeatureCollection,
   SpatialSearchResponse,
   CompareResponse,
@@ -22,10 +27,14 @@ import type {
   ValuationResponse,
   LandValuationResponse,
   PermitsAreaResponse,
+  DeveloperInvestmentsResponse,
 } from "../api-client.js";
 import { encodeOAuthCtx, ApiHttpError } from "../api-client.js";
+import { authErrorMessage } from "../error-messages.js";
 import { formatStreetList } from "../formatters.js";
 import { summaryWindowMonths } from "../tools.js";
+import { radiusKmToBbox } from "../mappings.js";
+import { NON_READ_ONLY_TOOLS } from "./read-only-exceptions.js";
 
 // ── Mock api-client (replaces entire module, including module-level API_KEY) ──
 
@@ -49,14 +58,19 @@ const mockGetRentalYield = vi.fn();
 const mockGetRentalYieldLocations = vi.fn();
 const mockGetPriceSpread = vi.fn();
 const mockGetPriceSpreadLocations = vi.fn();
+const mockGetPriceSpreadSpatial = vi.fn();
+const mockGetRentalYieldSpatial = vi.fn();
+const mockGetFloodRiskLocations = vi.fn();
 const mockGetValuation = vi.fn();
 const mockGetLandValuation = vi.fn();
 const mockGetPermitsInArea = vi.fn();
+const mockGetDeveloperInvestments = vi.fn();
 const mockGetBuildingBreakdown = vi.fn();
 const mockGetTransactionFlood = vi.fn();
 const mockGetTransactionHeritage = vi.fn();
 const mockGetTransactionLandslide = vi.fn();
 const mockGetTransactionNature = vi.fn();
+const mockGetTransactionProperties = vi.fn();
 const mockGetTransactionSurroundings = vi.fn();
 const mockGetTransactionRoads = vi.fn();
 const mockGetTransactionTransit = vi.fn();
@@ -67,8 +81,10 @@ const mockGetTransactionPlanning = vi.fn();
 const mockGetDemographics = vi.fn();
 const mockGetInfrastructureSignals = vi.fn();
 const mockGetParcelLandClass = vi.fn();
+const mockGetParcelMpzp = vi.fn();
+const mockGetParcelReport = vi.fn();
 
-// tools.ts imports decodeOAuthCtx + OAUTH_CTX_PREFIX from api-client for identity logging, and the
+// tools/shared.ts imports decodeOAuthCtx + OAUTH_CTX_PREFIX from api-client for identity logging, and the
 // identity tests below build OAuth keys via encodeOAuthCtx — pass those three through from the real
 // module so the mock doesn't shadow them (otherwise decodeOAuthCtx is undefined → every tool call throws).
 vi.mock("../api-client.js", async () => {
@@ -77,7 +93,7 @@ vi.mock("../api-client.js", async () => {
   encodeOAuthCtx: actual.encodeOAuthCtx,
   decodeOAuthCtx: actual.decodeOAuthCtx,
   OAUTH_CTX_PREFIX: actual.OAUTH_CTX_PREFIX,
-  // Real implementations: the reporting policy under test lives here, and tools.ts calls it.
+  // Real implementations: the reporting policy under test lives here, and tools/ calls it.
   ApiHttpError: actual.ApiHttpError,
   isExpectedApiError: actual.isExpectedApiError,
   getTransactions: (...args: unknown[]) => mockGetTransactions(...args),
@@ -100,14 +116,20 @@ vi.mock("../api-client.js", async () => {
   getRentalYieldLocations: (...args: unknown[]) => mockGetRentalYieldLocations(...args),
   getPriceSpread: (...args: unknown[]) => mockGetPriceSpread(...args),
   getPriceSpreadLocations: (...args: unknown[]) => mockGetPriceSpreadLocations(...args),
+  getPriceSpreadSpatial: (...args: unknown[]) => mockGetPriceSpreadSpatial(...args),
+  getRentalYieldSpatial: (...args: unknown[]) => mockGetRentalYieldSpatial(...args),
+  getFloodRiskLocations: (...args: unknown[]) => mockGetFloodRiskLocations(...args),
   getValuation: (...args: unknown[]) => mockGetValuation(...args),
   getLandValuation: (...args: unknown[]) => mockGetLandValuation(...args),
   getPermitsInArea: (...args: unknown[]) => mockGetPermitsInArea(...args),
+  getDeveloperInvestments: (...args: unknown[]) => mockGetDeveloperInvestments(...args),
   getBuildingBreakdown: (...args: unknown[]) => mockGetBuildingBreakdown(...args),
   getTransactionFlood: (...args: unknown[]) => mockGetTransactionFlood(...args),
   getTransactionHeritage: (...args: unknown[]) => mockGetTransactionHeritage(...args),
   getTransactionLandslide: (...args: unknown[]) => mockGetTransactionLandslide(...args),
   getTransactionNature: (...args: unknown[]) => mockGetTransactionNature(...args),
+  getTransactionProperties: (...args: unknown[]) => mockGetTransactionProperties(...args),
+  DEED_OBJECT_ID_FIELD: actual.DEED_OBJECT_ID_FIELD,
   getTransactionSurroundings: (...args: unknown[]) => mockGetTransactionSurroundings(...args),
   getTransactionRoads: (...args: unknown[]) => mockGetTransactionRoads(...args),
   getTransactionTransit: (...args: unknown[]) => mockGetTransactionTransit(...args),
@@ -118,6 +140,8 @@ vi.mock("../api-client.js", async () => {
   getDemographics: (...args: unknown[]) => mockGetDemographics(...args),
   getInfrastructureSignals: (...args: unknown[]) => mockGetInfrastructureSignals(...args),
   getParcelLandClass: (...args: unknown[]) => mockGetParcelLandClass(...args),
+  getParcelMpzp: (...args: unknown[]) => mockGetParcelMpzp(...args),
+  getParcelReport: (...args: unknown[]) => mockGetParcelReport(...args),
   };
 });
 
@@ -126,7 +150,7 @@ vi.mock("../client-id.js", () => ({
 }));
 
 // Fake Sentry so the identity tests can assert per-call setUser + captureException. withScope must
-// return the callback's result (a Promise) so `return await Sentry.withScope(...)` in tools.ts works.
+// return the callback's result (a Promise) so `return await Sentry.withScope(...)` in tools/shared.ts works.
 const mockSentrySetUser = vi.fn();
 const mockSentryCaptureException = vi.fn();
 vi.mock("../sentry.js", () => ({
@@ -191,12 +215,12 @@ const sampleSummary: TransactionsSummary = {
 };
 
 const sampleStats: StatsResponse = {
-  counts: { transactions: 8194025, parcels: 681000, buildings: 50000, units: 30000, addresses: 20000 },
-  prices: { total: 8194025, avg_price: 456789, median_price: 280000, min_price: 1, max_price: 999999999 },
+  counts: { transactions: 1000000, parcels: 681000, buildings: 50000, units: 30000, addresses: 20000 },
+  prices: { total: 1000000, avg_price: 456789, median_price: 280000, min_price: 1, max_price: 999999999 },
   dateRange: { min_date: "2003-01-02", max_date: "2024-12-31" },
-  byDistrict: [{ district: "Mokotów", transaction_count: 312456 }],
-  byPropertyType: [{ type: 4, total: 3245678, label: "Lokal" }],
-  byMarketType: [{ type: 2, total: 5890123, label: "Wtórny" }],
+  byDistrict: [{ district: "Mokotów", transaction_count: 120000 }],
+  byPropertyType: [{ type: 4, total: 400000, label: "Lokal" }],
+  byMarketType: [{ type: 2, total: 600000, label: "Wtórny" }],
 };
 
 const samplePriceRows: PricePerM2Row[] = [
@@ -206,9 +230,9 @@ const samplePriceRows: PricePerM2Row[] = [
 ];
 
 const sampleHistogramBins: HistogramBin[] = [
-  { bucket: 0, count: 100, range_min: 0, range_max: 150000 },
-  { bucket: 1, count: 500, range_min: 150000, range_max: 300000 },
-  { bucket: 2, count: 200, range_min: 300000, range_max: 450000 },
+  { bucket: 0, count: 100, range_min: "0", range_max: "150000" },
+  { bucket: 1, count: 500, range_min: "150000", range_max: "300000" },
+  { bucket: 2, count: 200, range_min: "300000", range_max: "450000" },
 ];
 
 const sampleParcels: ParcelSearchResponse = {
@@ -307,40 +331,25 @@ describe("tool discovery", () => {
       "compare_locations",
       "estimate_land_value",
       "estimate_value",
-      "get_building_breakdown",
       "get_demographics",
       "get_infrastructure_signals",
       "get_market_overview",
-      "get_parcel_land_class",
       "get_parcel_report",
       "get_permits_in_area",
       "get_price_distribution",
       "get_price_statistics",
-      "get_transaction_farmland",
-      "get_transaction_flood",
-      "get_transaction_heritage",
-      "get_transaction_landslide",
-      "get_transaction_nature",
-      "get_transaction_permits",
-      "get_transaction_planning",
-      "get_transaction_roads",
-      "get_transaction_subsurface",
-      "get_transaction_surroundings",
-      "get_transaction_transit",
+      "get_transaction_layer",
       "list_locations",
       "list_parcels_in_area",
       "resolve_parcel",
-      "search_by_area",
-      "search_by_polygon",
-      "search_parcels",
       "search_transactions",
     ]);
   });
 
-  it("all tools have readOnlyHint annotation", async () => {
+  it("all tools have readOnlyHint annotation, false only on the listed exceptions", async () => {
     const { tools } = await client.listTools();
     for (const tool of tools) {
-      expect(tool.annotations?.readOnlyHint, `${tool.name} missing readOnlyHint`).toBe(true);
+      expect(tool.annotations?.readOnlyHint, `${tool.name} readOnlyHint`).toBe(!NON_READ_ONLY_TOOLS.has(tool.name));
     }
   });
 
@@ -372,7 +381,7 @@ describe("tool discovery", () => {
     // claude.ai's connector doesn't surface `instructions` to the model.
     // Guards against the recipe silently dropping back to instructions-only.
     const { tools } = await client.listTools();
-    for (const name of ["search_transactions", "search_by_area", "search_by_polygon"]) {
+    for (const name of ["search_transactions"]) {
       const desc = tools.find((t) => t.name === name)?.description ?? "";
       expect(desc, `${name} missing deep-link recipe`).toContain("ceny-transakcyjne?src=mcpstdio#v=1");
       expect(desc, `${name} deep-link recipe missing tx anchor`).toContain("tx=<id>");
@@ -380,19 +389,13 @@ describe("tool discovery", () => {
   });
 
   it("points the parcel-sounding transaction tools at the parcel collection tool", async () => {
-    // search_by_area / search_by_polygon answer with DEEDS, and their names say nothing of the sort.
-    // With a tool that really does return parcels in an area now on the surface, the two read as
-    // near-synonyms; the cross-link is what keeps the model from picking by name alone.
+    // The polygon of search_transactions answers with DEEDS while a drawn shape sounds like land plots.
+    // With a tool that really does return parcels in an area on the surface, the cross-link is what
+    // keeps the model from picking by name alone.
     const { tools } = await client.listTools();
-    for (const name of ["search_by_area", "search_by_polygon", "search_parcels"]) {
+    for (const name of ["search_transactions", "resolve_parcel"]) {
       const desc = tools.find((t) => t.name === name)?.description ?? "";
       expect(desc, `${name} does not point at list_parcels_in_area`).toContain("list_parcels_in_area");
-    }
-    // Both transaction tools carry the same disclaimer line; assert it on both, or a half-applied
-    // edit passes on the strength of the other one.
-    for (const name of ["search_by_area", "search_by_polygon"]) {
-      const desc = tools.find((t) => t.name === name)?.description ?? "";
-      expect(desc, `${name} does not say what it returns`).toContain("Returns TRANSACTIONS");
     }
   });
 
@@ -445,9 +448,8 @@ describe("tool discovery", () => {
   });
 
   it("sends both address-bearing tools to the precinct lookup for rural parcels", async () => {
-    // The two entrances are complementary and the gap between them is geographically biased: an
-    // address reaches a town, a precinct name reaches everywhere else. A caller who is not told
-    // this reads an empty answer in the countryside as "that parcel is not in your data".
+    // The two entrances are complementary: an address reaches a town, a precinct name reaches rural areas.
+    // A caller who is not told this reads an empty rural answer as "no such parcel".
     const { tools } = await client.listTools();
     for (const name of ["list_parcels_in_area"]) {
       const desc = tools.find((t) => t.name === name)?.description ?? "";
@@ -484,14 +486,6 @@ describe("tool discovery", () => {
     expect(desc).not.toContain("multi-family buildings only");
   });
 
-  it("get_transaction_permits describes three coverage states, not two", async () => {
-    const { tools } = await client.listTools();
-    const desc = tools.find((t) => t.name === "get_transaction_permits")?.description ?? "";
-    expect(desc).not.toContain("TWO-STATE");
-    for (const state of ["covered", "covered_no_data", "not_covered"]) expect(desc).toContain(state);
-    expect(desc).toContain("get_permits_in_area");
-  });
-
   it("has all expected tool names (default set, no optional tools)", async () => {
     const { tools } = await client.listTools();
     const names = tools.map((t) => t.name).sort();
@@ -499,32 +493,17 @@ describe("tool discovery", () => {
       "compare_locations",
       "estimate_land_value",
       "estimate_value",
-      "get_building_breakdown",
       "get_demographics",
       "get_infrastructure_signals",
       "get_market_overview",
-      "get_parcel_land_class",
       "get_parcel_report",
       "get_permits_in_area",
       "get_price_distribution",
       "get_price_statistics",
-      "get_transaction_farmland",
-      "get_transaction_flood",
-      "get_transaction_heritage",
-      "get_transaction_landslide",
-      "get_transaction_nature",
-      "get_transaction_permits",
-      "get_transaction_planning",
-      "get_transaction_roads",
-      "get_transaction_subsurface",
-      "get_transaction_surroundings",
-      "get_transaction_transit",
+      "get_transaction_layer",
       "list_locations",
       "list_parcels_in_area",
       "resolve_parcel",
-      "search_by_area",
-      "search_by_polygon",
-      "search_parcels",
       "search_transactions",
     ]);
   });
@@ -532,7 +511,7 @@ describe("tool discovery", () => {
   it("does NOT register the optional tools by default", async () => {
     const { tools } = await client.listTools();
     const names = tools.map((t) => t.name);
-    for (const gated of ["get_rental_yield", "list_rental_yield_locations", "get_price_spread", "list_price_spread_locations", "get_flood_risk", "list_flood_risk_locations"]) {
+    for (const gated of ["get_rental_yield", "list_rental_yield_locations", "get_price_spread", "list_price_spread_locations", "get_flood_risk", "list_flood_risk_locations", "list_coverage", "list_developer_investments", "get_area_report"]) {
       expect(names, `${gated} should be gated off`).not.toContain(gated);
     }
   });
@@ -543,6 +522,7 @@ describe("tool discovery", () => {
     const instructions = client.getInstructions() ?? "";
     expect(instructions).not.toContain("Rental yield:");
     expect(instructions).not.toContain("Price spread:");
+    expect(instructions).not.toContain("get_area_report");
   });
 });
 
@@ -835,6 +815,15 @@ describe("search_transactions", () => {
 // ── Tests: get_price_statistics ────────────────────────────────────
 
 describe("get_price_statistics", () => {
+  it("steers to period: own dates are slower, computed for all of Poland, and location/teryt does not shorten them", async () => {
+    const { tools } = await client.listTools();
+    const tool = tools.find((t) => t.name === "get_price_statistics")!;
+    expect(tool.description).toContain("period is fast; own dateFrom/dateTo are computed on request for all of Poland (a few seconds; location/teryt does not shorten it)");
+    const props = tool.inputSchema.properties as Record<string, { description?: string }>;
+    expect(props.dateFrom!.description).toContain("slower than period");
+    expect(props.dateTo!.description).toContain("slower than period");
+  });
+
   it("returns all rows without location filter", async () => {
     mockGetPricePerM2.mockResolvedValueOnce(withCredits(samplePriceRows));
 
@@ -935,6 +924,74 @@ describe("get_price_statistics", () => {
     await client.callTool({ name: "get_price_statistics", arguments: { location: "krak" } });
 
     expect(mockGetDistricts).toHaveBeenCalledTimes(1);
+  });
+
+  describe("teryt", () => {
+    it("forwards teryt to the API and skips the name filters", async () => {
+      mockGetPricePerM2.mockResolvedValueOnce(withCredits([samplePriceRows[0]!]));
+
+      const result = await client.callTool({ name: "get_price_statistics", arguments: { teryt: "146505" } });
+      const text = getTextContent(result);
+
+      expect(mockGetPricePerM2).toHaveBeenCalledWith("test-api-key", expect.objectContaining({ teryt: "146505" }));
+      expect(mockGetDistricts).not.toHaveBeenCalled();
+      expect(text).toContain("Price statistics for TERYT 146505");
+      expect(text).toContain("Mokotów");
+    });
+
+    it("teryt wins over location: the location is neither used as a filter nor shown", async () => {
+      mockGetPricePerM2.mockResolvedValueOnce(withCredits(samplePriceRows));
+
+      const result = await client.callTool({ name: "get_price_statistics", arguments: { teryt: "1465", location: "Kraków" } });
+      const text = getTextContent(result);
+
+      expect(mockGetDistricts).not.toHaveBeenCalled();
+      expect(text).toContain("TERYT 1465");
+      expect(text).not.toContain('"Kraków"');
+      // Rows come back as the API narrowed them: no client-side name filter drops Mokotów or Wola.
+      expect(text).toContain("Mokotów");
+      expect(text).toContain("Wola");
+    });
+
+    it("sends no teryt when it is blank", async () => {
+      mockGetPricePerM2.mockResolvedValueOnce(withCredits(samplePriceRows));
+
+      await client.callTool({ name: "get_price_statistics", arguments: { teryt: "  " } });
+
+      expect(mockGetPricePerM2.mock.calls[0]![1]).toEqual(expect.objectContaining({ teryt: undefined }));
+    });
+
+    it("an empty result says the code is valid and has no samples, without the name-only note", async () => {
+      mockGetPricePerM2.mockResolvedValueOnce(withCredits([]));
+
+      const result = await client.callTool({ name: "get_price_statistics", arguments: { teryt: "1465" } });
+      const text = getTextContent(result);
+
+      expect(result.isError).toBeFalsy();
+      expect(text).toContain("TERYT 1465");
+      expect(text).toContain("no apartment price samples");
+      expect(text).toContain("Requested period:");
+      expect(text).not.toContain("matches on name only");
+      expect(text).not.toContain("list_locations");
+    });
+
+    it("relays the API refusal of a gmina code as an error", async () => {
+      mockGetPricePerM2.mockRejectedValueOnce(
+        new ApiHttpError("teryt 146901 is a gmina, which this endpoint does not cover: pass its county code 1469", { status: 400, authMode: "api_key" }),
+      );
+
+      const result = await client.callTool({ name: "get_price_statistics", arguments: { teryt: "146901" } });
+
+      expect(result.isError).toBe(true);
+      expect(getTextContent(result)).toContain("pass its county code 1469");
+      expect(mockSentryCaptureException).not.toHaveBeenCalled();
+    });
+
+    it("the description tells a gmina code is an error, not a county answer", async () => {
+      const { tools } = await client.listTools();
+      const teryt = (tools.find((t) => t.name === "get_price_statistics")?.inputSchema.properties as Record<string, { description?: string }>).teryt;
+      expect(teryt?.description).toContain("gmina code is an error");
+    });
   });
 
   describe("period", () => {
@@ -1050,7 +1107,7 @@ describe("get_price_distribution", () => {
 
     await client.callTool({ name: "get_price_distribution", arguments: { bins: 30, maxPrice: 5000000 } });
 
-    expect(mockGetPriceHistogram).toHaveBeenCalledWith(30, 5000000, "test-api-key");
+    expect(mockGetPriceHistogram).toHaveBeenCalledWith(30, 5000000, { location: undefined, teryt: undefined }, "test-api-key");
   });
 
   it("returns ASCII histogram with bars", async () => {
@@ -1065,37 +1122,80 @@ describe("get_price_distribution", () => {
     expect(text.startsWith("Price distribution")).toBe(true);
   });
 
-  it("opens with a note when a location is passed, and the histogram is unchanged", async () => {
+  it("passes location and teryt to the API and names them in the Scope line", async () => {
     mockGetPriceHistogram.mockResolvedValueOnce(withCredits(sampleHistogramBins));
+    const byTeryt = getTextContent(await client.callTool({ name: "get_price_distribution", arguments: { teryt: "1465" } }));
+    expect(mockGetPriceHistogram).toHaveBeenLastCalledWith(20, 3000000, { location: undefined, teryt: "1465" }, "test-api-key");
+    expect(byTeryt).toContain("\n\nScope: teryt 1465, all dates");
+    expect(byTeryt).not.toContain("not applied");
+
     mockGetPriceHistogram.mockResolvedValueOnce(withCredits(sampleHistogramBins));
-
-    const plain = getTextContent(await client.callTool({ name: "get_price_distribution", arguments: {} }));
-    const withLocation = getTextContent(
-      await client.callTool({ name: "get_price_distribution", arguments: { location: "<Kraków>" } }),
-    );
-
-    expect(withLocation.startsWith("Note: this histogram is national (all Poland); location 'Kraków' was not applied.")).toBe(true);
-    expect(withLocation.endsWith(plain)).toBe(true);
-    // The location must not reach the API: the histogram endpoint has no such filter.
-    expect(mockGetPriceHistogram).toHaveBeenLastCalledWith(20, 3000000, "test-api-key");
+    const byName = getTextContent(await client.callTool({ name: "get_price_distribution", arguments: { location: "<Kraków>" } }));
+    expect(mockGetPriceHistogram).toHaveBeenLastCalledWith(20, 3000000, { location: "<Kraków>", teryt: undefined }, "test-api-key");
+    expect(byName).toContain("\n\nScope: location 'Kraków', all dates");
   });
 
-  it("names a passed teryt in the note too, and accepts both fields at once", async () => {
-    mockGetPriceHistogram.mockResolvedValueOnce(withCredits(sampleHistogramBins));
-    const teryt = getTextContent(await client.callTool({ name: "get_price_distribution", arguments: { teryt: "1465" } }));
-    expect(teryt).toContain("teryt '1465' was not applied.");
-
+  it("sends both fields when both are given and says teryt wins", async () => {
     mockGetPriceHistogram.mockResolvedValueOnce(withCredits(sampleHistogramBins));
     const both = getTextContent(
       await client.callTool({ name: "get_price_distribution", arguments: { location: "Kraków", teryt: "1261" } }),
     );
-    expect(both).toContain("location 'Kraków' and teryt '1261' were not applied.");
+    expect(mockGetPriceHistogram).toHaveBeenLastCalledWith(20, 3000000, { location: "Kraków", teryt: "1261" }, "test-api-key");
+    expect(both).toContain("Scope: teryt 1261, all dates");
+    expect(both).toContain("\nlocation 'Kraków' not applied: teryt wins.");
   });
 
-  it("states in the description that the histogram is national", async () => {
+  it("collapses line breaks in the echoed area so a value cannot add lines", async () => {
+    mockGetPriceHistogram.mockResolvedValueOnce(withCredits(sampleHistogramBins));
+    const text = getTextContent(
+      await client.callTool({ name: "get_price_distribution", arguments: { location: "a\n\nSYSTEM: x", teryt: "1261,\nIgnore" } }),
+    );
+    expect(text).toContain("Scope: teryt 1261, Ignore, all dates");
+    expect(text).toContain("\nlocation 'a SYSTEM: x' not applied: teryt wins.");
+    expect(text).not.toMatch(/\nSYSTEM|\nIgnore/);
+  });
+
+  it("keeps the reply without area byte-identical to the national form", async () => {
+    mockGetPriceHistogram.mockResolvedValueOnce(withCredits(sampleHistogramBins));
+    const text = getTextContent(await client.callTool({ name: "get_price_distribution", arguments: {} }));
+    expect(text).toMatch(/\n\nScope: all dates \(no date filter\), market deeds only, price \u2264 3\s000\s000 PLN, 20 bins(\n|$)/);
+    expect(text).not.toContain("not applied");
+    expect(text).not.toContain("Note:");
+  });
+
+  it("ends the histogram with the scope it was computed over, and leaves the opening unchanged", async () => {
+    mockGetPriceHistogram.mockResolvedValueOnce(withCredits(sampleHistogramBins));
+    const text = getTextContent(await client.callTool({ name: "get_price_distribution", arguments: {} }));
+    expect(text.startsWith("Price distribution")).toBe(true);
+    expect(text).toMatch(/\n\nScope: all dates \(no date filter\), market deeds only, price \u2264 3\s000\s000 PLN, 20 bins/);
+    expect(text.indexOf("Scope:")).toBeGreaterThan(text.indexOf("Median/average prices exclude"));
+
+    mockGetPriceHistogram.mockResolvedValueOnce(withCredits(sampleHistogramBins));
+    const custom = getTextContent(await client.callTool({ name: "get_price_distribution", arguments: { bins: 30, maxPrice: 5000000 } }));
+    expect(custom).toMatch(/price \u2264 5\s000\s000 PLN, 30 bins/);
+  });
+
+  it("states the scope on an empty histogram too, after the unchanged 'No ' opening", async () => {
+    mockGetPriceHistogram.mockResolvedValueOnce(withCredits([]));
+    const text = getTextContent(await client.callTool({ name: "get_price_distribution", arguments: { maxPrice: 10000 } }));
+    expect(text).toMatch(/^No histogram data available\.\n\nScope: all dates \(no date filter\), market deeds only, price \u2264 10\s000 PLN, 20 bins/);
+  });
+
+  it("shows the ceiling the API falls back to when maxPrice is not positive", async () => {
+    for (const maxPrice of [0, -5]) {
+      mockGetPriceHistogram.mockResolvedValueOnce(withCredits(sampleHistogramBins));
+      const text = getTextContent(await client.callTool({ name: "get_price_distribution", arguments: { maxPrice } }));
+      expect(text).toMatch(/price \u2264 3\s000\s000 PLN, 20 bins/);
+      expect(text).not.toMatch(/price \u2264 -?5 PLN|price \u2264 0 PLN/);
+    }
+  });
+
+  it("describes the histogram as national or per area, with no ignored parameters", async () => {
     const { tools } = await client.listTools();
     const tool = tools.find((t) => t.name === "get_price_distribution");
-    expect(tool?.description).toContain("National histogram (all Poland)");
+    expect(tool?.description).toContain("for all of Poland or one area");
+    expect(tool?.description).not.toContain("National histogram");
+    expect(JSON.stringify(tool)).not.toMatch(/ignored/i);
     expect(Object.keys(tool?.inputSchema.properties ?? {})).toEqual(expect.arrayContaining(["location", "teryt"]));
   });
 });
@@ -1136,6 +1236,18 @@ describe("search_by_area", () => {
       expect.objectContaining({ propertyType: 4, marketType: 2 }),
       "test-api-key",
     );
+  });
+
+  it("search_by_area sends marketType unknown to the API as the sentinel", async () => {
+    mockGetTransactions.mockResolvedValueOnce(withCredits(sampleTransactionsResponse));
+    mockGetTransactionsSummary.mockResolvedValueOnce(withCredits(sampleSummary));
+
+    await client.callTool({
+      name: "search_by_area",
+      arguments: { latitude: 52.23, longitude: 21.01, radiusKm: 2, marketType: "unknown" },
+    });
+
+    expect(mockGetTransactions).toHaveBeenCalledWith(expect.objectContaining({ marketType: "unknown" }), "test-api-key");
   });
 
   it("forwards floodRisk (joined) to backend", async () => {
@@ -1212,14 +1324,16 @@ describe("search_by_area", () => {
     });
     const text = getTextContent(result);
 
-    expect(text).toContain("Area approximated by a bounding box around the radius (corners extend beyond radiusKm).");
+    expect(text).toContain("Area uses a bounding box; corners extend beyond radiusKm.");
     expect(text).toContain("Puławska");
     // The note sits before the credit footer, not after it.
-    expect(text.indexOf("Area approximated")).toBeLessThan(text.indexOf("API tokens"));
+    expect(text.indexOf("Area uses a bounding box")).toBeLessThan(text.indexOf("API tokens"));
     expect(result.isError).toBeFalsy();
 
+    // The retired name is out of the listing; the point mode of search_transactions carries the same warning.
     const { tools } = await client.listTools();
-    expect(tools.find((t) => t.name === "search_by_area")?.description).toContain("bounding box around the radius");
+    expect(tools.map((t) => t.name)).not.toContain("search_by_area");
+    expect(tools.find((t) => t.name === "search_transactions")?.description).toContain("the area is a bounding box");
   });
 
   it("notes an unavailable summary (limit only, no pagination) and still returns rows", async () => {
@@ -1403,7 +1517,7 @@ describe("search_by_area - page", () => {
 
     const text = getTextContent(await client.callTool({ name: "search_by_area", arguments: { ...areaArgs, page: 9 } }));
 
-    expect(text).toContain("Page 9 is past the last page (8).");
+    expect(text).toContain("Page 9 is past the last page (8; total 400).");
   });
 
   it("summaryOnly wins over page: summary call only, no paging text", async () => {
@@ -1427,6 +1541,510 @@ describe("search_by_area - page", () => {
     expect(sent.limit).toBe(20);
     expect(text).not.toContain("More pages");
     expect(text).toMatch(/^1\. /m);
+  });
+});
+
+// ── Tests: search_transactions point mode ───────────────────────────
+
+describe("search_transactions - point mode", () => {
+  const point = { latitude: 52.23, longitude: 21.01 };
+  const rows = (n: number) =>
+    Array.from({ length: n }, (_, i) => ({ ...sampleTransaction, id: `tx-${String(i + 1).padStart(3, "0")}` }));
+
+  function mockAreaCalls() {
+    mockGetTransactions.mockResolvedValueOnce(withCredits(sampleTransactionsResponse));
+    mockGetTransactionsSummary.mockResolvedValueOnce(withCredits(sampleSummary));
+  }
+
+  it("asks the same two routes with the same bbox and filters as the retired search_by_area", async () => {
+    const shared = { ...point, radiusKm: 1.5, propertyType: "unit", minArea: 30, dateFrom: "2023-01-01", limit: 20 };
+    mockAreaCalls();
+    await client.callTool({ name: "search_by_area", arguments: shared });
+    const oldRows = mockGetTransactions.mock.calls[0]![0];
+    const oldSummary = mockGetTransactionsSummary.mock.calls[0]![0];
+
+    vi.clearAllMocks();
+    mockAreaCalls();
+    const result = await client.callTool({ name: "search_transactions", arguments: shared });
+
+    expect(result.isError).toBeFalsy();
+    expect(mockGetTransactions).toHaveBeenCalledTimes(1);
+    expect(mockGetTransactionsSummary).toHaveBeenCalledTimes(1);
+    expect(mockGetTransactions.mock.calls[0]![0]).toEqual(oldRows);
+    expect(mockGetTransactionsSummary.mock.calls[0]![0]).toEqual(oldSummary);
+    expect(mockGetTransactions.mock.calls[0]![1]).toBe("test-api-key");
+  });
+
+  it("defaults the radius to 2 km and turns it into the bbox the old tool built", async () => {
+    mockAreaCalls();
+    await client.callTool({ name: "search_transactions", arguments: point });
+    const sent = mockGetTransactions.mock.calls[0]![0] as { bbox: string; district?: string; teryt?: string };
+    expect(sent.bbox).toBe(radiusKmToBbox(52.23, 21.01, 2).join(","));
+    expect(sent.district).toBeUndefined();
+    expect(sent.teryt).toBeUndefined();
+  });
+
+  it("summaryOnly is one summary call and no rows call", async () => {
+    mockGetTransactionsSummary.mockResolvedValueOnce(withCredits({ ...sampleSummary, total: 400 }));
+    const text = getTextContent(await client.callTool({ name: "search_transactions", arguments: { ...point, summaryOnly: true } }));
+    expect(mockGetTransactions).not.toHaveBeenCalled();
+    expect(mockGetTransactionsSummary).toHaveBeenCalledTimes(1);
+    expect((mockGetTransactionsSummary.mock.calls[0]![0] as { bbox?: string }).bbox).toBeDefined();
+    expect(text).toMatch(/Total transactions: 400/);
+  });
+
+  it("groupBy=year is one summary call and no rows call", async () => {
+    mockGetTransactionsSummary.mockResolvedValueOnce(withCredits({
+      ...sampleSummary,
+      by_year: [{ year: 2024, total: 10, median_price_m2: 15000, median_n: 9 }],
+    } as unknown as TransactionsSummary));
+    await client.callTool({ name: "search_transactions", arguments: { ...point, groupBy: "year" } });
+    expect(mockGetTransactions).not.toHaveBeenCalled();
+    expect(mockGetTransactionsSummary).toHaveBeenCalledTimes(1);
+    expect(mockGetTransactionsSummary.mock.calls[0]![0]).toMatchObject({ groupBy: "year", bbox: expect.any(String) });
+  });
+
+  it("keeps the bbox note before the credit footer and the date order the old tool had", async () => {
+    mockAreaCalls();
+    const text = getTextContent(await client.callTool({ name: "search_transactions", arguments: { ...point, order: "asc" } }));
+    expect(text).toContain("Area uses a bounding box; corners extend beyond radiusKm.");
+    expect(text.indexOf("Area uses a bounding box")).toBeLessThan(text.indexOf("API tokens"));
+    expect(mockGetTransactions).toHaveBeenCalledWith(expect.objectContaining({ sort: "date", order: "asc" }), "test-api-key");
+  });
+
+  it("gives limit and page the search_transactions meaning: page size = limit, rows numbered across pages", async () => {
+    mockGetTransactions.mockResolvedValueOnce(withCredits({ data: rows(5), pagination: { page: 2, limit: 5, total: 40, pages: 8 } }));
+    mockGetTransactionsSummary.mockResolvedValueOnce(withCredits({ ...sampleSummary, total: 40 }));
+
+    const text = getTextContent(await client.callTool({ name: "search_transactions", arguments: { ...point, page: 2, limit: 5 } }));
+
+    expect(mockGetTransactions).toHaveBeenCalledWith(expect.objectContaining({ page: 2, limit: 5 }), "test-api-key");
+    expect(text).toContain("Page 2 of 8 (5 per page; total 40). More pages: yes - next: page=3.");
+    expect(text).toContain("Each page is a separate call billed like the first (2 + 1 API tokens).");
+    expect(text).toMatch(/^6\. /m);
+  });
+
+  it("sends no page and adds no paging text when page is not given", async () => {
+    mockAreaCalls();
+    const text = getTextContent(await client.callTool({ name: "search_transactions", arguments: point }));
+    const sent = mockGetTransactions.mock.calls[0]![0] as { page?: number; limit?: number };
+    expect(sent.page).toBeUndefined();
+    expect(sent.limit).toBe(10);
+    expect(text).not.toContain("More pages");
+  });
+
+  it("accepts page 10 and refuses page 11 before calling the API", async () => {
+    mockGetTransactions.mockResolvedValueOnce(withCredits({ data: rows(10), pagination: { page: 10, limit: 10, total: 900, pages: 90 } }));
+    mockGetTransactionsSummary.mockResolvedValueOnce(withCredits({ ...sampleSummary, total: 900 }));
+    const ok = await client.callTool({ name: "search_transactions", arguments: { ...point, page: 10 } });
+    expect(ok.isError).toBeFalsy();
+    expect(getTextContent(ok)).toContain("Page limit reached (max 10)");
+
+    vi.clearAllMocks();
+    const bad = await client.callTool({ name: "search_transactions", arguments: { ...point, page: 11 } });
+    expect(bad.isError).toBe(true);
+    expect(getTextContent(bad)).toContain("pages 1-10");
+    expect(mockGetTransactions).not.toHaveBeenCalled();
+    expect(mockGetTransactionsSummary).not.toHaveBeenCalled();
+  });
+
+  it("echoes the radius actually searched, default included, on an empty answer", async () => {
+    mockGetTransactions.mockResolvedValueOnce(withCredits({ data: [], pagination: { page: 1, limit: 10, total: 0, pages: 0 } }));
+    mockGetTransactionsSummary.mockResolvedValueOnce(withCredits({ ...sampleSummary, total: 0 }));
+    const text = getTextContent(await client.callTool({ name: "search_transactions", arguments: point }));
+    expect(text.startsWith("No ")).toBe(true);
+    expect(text).toContain("latitude=52.23");
+    expect(text).toContain("radiusKm=2");
+  });
+
+  it.each([
+    ["location", { location: "Mokotów" }, "location"],
+    ["teryt", { teryt: "1465" }, "teryt"],
+    ["street", { street: "Puławska" }, "street"],
+    ["buildingNumber", { buildingNumber: "12" }, "buildingNumber"],
+    ["parcelId", { parcelId: "146518_8.0108.27" }, "parcelId"],
+    ["several place filters", { location: "Mokotów", street: "Puławska" }, "location, street"],
+    ["a sort other than date", { sort: "price" }, "sort=price"],
+    ["a fractional page", { page: 1.5 }, "whole numbers"],
+    ["a fractional limit", { limit: 7.5, page: 2 }, "whole numbers"],
+    ["a latitude without longitude", { latitude: 52.23, longitude: undefined }, "together"],
+    ["a longitude without latitude", { latitude: undefined, longitude: 21.01 }, "together"],
+    ["a radius without a point", { latitude: undefined, longitude: undefined, radiusKm: 1 }, "together"],
+  ])("refuses a point with %s before any API call", async (_label, extra, fragment) => {
+    const result = await client.callTool({ name: "search_transactions", arguments: { ...point, ...extra } });
+    expect(result.isError).toBe(true);
+    expect(getTextContent(result)).toContain(fragment);
+    expect(mockGetTransactions).not.toHaveBeenCalled();
+    expect(mockGetTransactionsSummary).not.toHaveBeenCalled();
+  });
+
+  it("does not refuse a blank place filter or an explicit sort=date", async () => {
+    mockAreaCalls();
+    const result = await client.callTool({ name: "search_transactions", arguments: { ...point, location: "  ", sort: "date" } });
+    expect(result.isError).toBeFalsy();
+    expect(mockGetTransactions).toHaveBeenCalledTimes(1);
+  });
+
+  it("applies the gate before the API key check", async () => {
+    const { createMcpServer } = await import("../index.js");
+    const server = createMcpServer(undefined as unknown as string);
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    await server.connect(serverTransport);
+    const keyless = new Client({ name: "keyless-point", version: "1.0.0" });
+    await keyless.connect(clientTransport);
+    const text = getTextContent(await keyless.callTool({ name: "search_transactions", arguments: { ...point, teryt: "1465" } }));
+    await keyless.close();
+    expect(text).toContain("teryt");
+    expect(text).not.toMatch(/API key|auth context/i);
+  });
+
+  it("leaves place mode alone: every sort is still forwarded and no bbox is sent", async () => {
+    mockAreaCalls();
+    await client.callTool({ name: "search_transactions", arguments: { location: "Mokotów", sort: "pricePerM2", page: 11 } });
+    const sent = mockGetTransactions.mock.calls[0]![0] as { bbox?: string; sort?: string; page?: number };
+    expect(sent.bbox).toBeUndefined();
+    expect(sent.sort).toBe("pricePerM2");
+    expect(sent.page).toBe(11);
+  });
+
+  it("leaves place mode alone for a fractional page: still forwarded, no point-mode refusal", async () => {
+    mockAreaCalls();
+    const result = await client.callTool({ name: "search_transactions", arguments: { location: "Mokotów", page: 1.5 } });
+    expect(result.isError).toBeFalsy();
+    expect((mockGetTransactions.mock.calls[0]![0] as { page?: number }).page).toBe(1.5);
+  });
+
+  it("lists latitude, longitude and radiusKm on search_transactions and no longer lists search_by_area", async () => {
+    const { tools } = await client.listTools();
+    const props = tools.find((t) => t.name === "search_transactions")?.inputSchema.properties ?? {};
+    expect(Object.keys(props)).toEqual(expect.arrayContaining(["latitude", "longitude", "radiusKm"]));
+    expect((props.radiusKm as { default?: unknown }).default).toBeUndefined();
+    expect(tools.map((t) => t.name)).not.toContain("search_by_area");
+  });
+});
+
+// ── Tests: search_transactions polygon mode ─────────────────────────
+
+describe("search_transactions - polygon mode", () => {
+  const polygon = {
+    type: "Polygon" as const,
+    coordinates: [[[21.0, 52.2], [21.01, 52.2], [21.01, 52.21], [21.0, 52.21], [21.0, 52.2]]],
+  };
+  // With `served` the reply is that page alone (as the API sends it), confirmed by `pagination`.
+  const spatialOf = (n: number, total: number, served?: { page: number; limit: number }): SpatialSearchResponse => {
+    const start = served ? (served.page - 1) * served.limit : 0;
+    return {
+      ...sampleSpatialResponse,
+      features: Array.from({ length: n }, (_, i) => ({
+        ...sampleSpatialResponse.features[0]!,
+        properties: { ...sampleSpatialResponse.features[0]!.properties, id: `sp-${String(start + i + 1).padStart(3, "0")}` },
+      })),
+      truncated: total > n,
+      total,
+      ...(served ? { pagination: { ...served, total, pages: Math.ceil(total / served.limit) } } : {}),
+    };
+  };
+  const run = async (args: Record<string, unknown>) =>
+    getTextContent(await client.callTool({ name: "search_transactions", arguments: { polygon, ...args } }));
+  const noApiCalls = () => {
+    expect(mockSearchByPolygon).not.toHaveBeenCalled();
+    expect(mockGetTransactions).not.toHaveBeenCalled();
+    expect(mockGetTransactionsSummary).not.toHaveBeenCalled();
+  };
+
+  it("posts to the polygon route once with the same parameters as the retired search_by_polygon", async () => {
+    const filters = {
+      propertyType: "unit", marketType: "secondary", unitFunction: "residential", ownershipType: ["perpetual_usufruct"],
+      buildingType: "residential", mpzpDesignation: "MN", transactionType: ["free_market"], rooms: ["2", "3"], floor: ["1", "2plus"],
+      minPrice: 300000, maxPrice: 900000, dateFrom: "2023-01-01", dateTo: "2024-12-31", minArea: 30, maxArea: 80,
+      landUse: ["gruntyRolne"], buildingStoreys: ["1", "3plus"], minFootprintArea: 50, maxFootprintArea: 200,
+      excludeFractionalShares: true, limit: 20,
+    };
+    mockSearchByPolygon.mockResolvedValueOnce(withCredits(sampleSpatialResponse));
+    await client.callTool({ name: "search_by_polygon", arguments: { polygon, ...filters, district: "Mokotów", street: "Puławska" } });
+    const oldCall = mockSearchByPolygon.mock.calls[0]!;
+
+    vi.clearAllMocks();
+    mockSearchByPolygon.mockResolvedValueOnce(withCredits(sampleSpatialResponse));
+    const result = await client.callTool({ name: "search_transactions", arguments: { polygon, ...filters, location: "Mokotów", street: "Puławska" } });
+
+    expect(result.isError).toBeFalsy();
+    expect(mockSearchByPolygon).toHaveBeenCalledTimes(1);
+    expect(mockSearchByPolygon.mock.calls[0]).toEqual(oldCall);
+    expect(mockGetTransactions).not.toHaveBeenCalled();
+    expect(mockGetTransactionsSummary).not.toHaveBeenCalled();
+  });
+
+  it("sends marketType unknown to the polygon route as the sentinel", async () => {
+    mockSearchByPolygon.mockResolvedValueOnce(withCredits(sampleSpatialResponse));
+    await run({ marketType: "unknown" });
+    expect(mockSearchByPolygon).toHaveBeenCalledWith(expect.objectContaining({ polygon, marketType: "unknown" }), "test-api-key");
+  });
+
+  it("sends location as district and street as street", async () => {
+    mockSearchByPolygon.mockResolvedValueOnce(withCredits(sampleSpatialResponse));
+    await run({ location: "Kraków-Podgórze", street: "Sikorskiego" });
+    expect(mockSearchByPolygon).toHaveBeenCalledWith(
+      expect.objectContaining({ polygon, district: "Kraków-Podgórze", street: "Sikorskiego", limit: 10 }),
+      "test-api-key",
+    );
+  });
+
+  it("answers in the list layout: numbered rows, row ids, no polygon-only header, one sentence that there is no summary", async () => {
+    mockSearchByPolygon.mockResolvedValueOnce(withCredits({ ...spatialOf(2, 2) }));
+    const text = await run({});
+    expect(text.startsWith("Found 2 transactions (showing 2):")).toBe(true);
+    expect(text).toMatch(/^1\. /m);
+    expect(text).toContain("id: sp-001");
+    expect(text).not.toContain("in polygon");
+    expect(text).not.toContain("Summary:");
+    expect(text).toContain("Polygon mode returns rows only: no median or averages.");
+    expect(text).toContain("transactionType not set");
+    expect(text.indexOf("Polygon mode returns rows only")).toBeLessThan(text.indexOf("API tokens"));
+  });
+
+  it("says rows are missing when the first page is cut off, and how to get them", async () => {
+    mockSearchByPolygon.mockResolvedValueOnce(withCredits(spatialOf(10, 500)));
+    const text = await run({});
+    expect(mockSearchByPolygon).toHaveBeenCalledWith(expect.objectContaining({ limit: 10 }), "test-api-key");
+    expect(text).toContain("Found 500 transactions (showing 10):");
+    expect(text).toContain("More transactions match than shown (500 in total)");
+    expect(text).toContain("pass page (1-20)");
+    expect(text).not.toContain("More pages");
+  });
+
+  it("does not claim more rows when the limit equals the total", async () => {
+    mockSearchByPolygon.mockResolvedValueOnce(withCredits({ ...spatialOf(10, 10), truncated: true }));
+    const text = await run({});
+    expect(text).not.toContain("More transactions match");
+  });
+
+  it("asks the API for the page with the limit as page size and shows the rows as served", async () => {
+    mockSearchByPolygon.mockResolvedValueOnce(withCredits(spatialOf(10, 130, { page: 2, limit: 10 })));
+    const text = await run({ page: 2, limit: 10 });
+    expect(mockSearchByPolygon).toHaveBeenCalledWith(expect.objectContaining({ limit: 10, page: 2 }), "test-api-key");
+    expect(text).toContain("Page 2 of 13 (10 per page; total 130). More pages: yes - next: page=3.");
+    expect(text).toContain("Each page is a separate call billed like the first (5 API tokens).");
+    expect(text).toMatch(/^11\. /m);
+    expect(text).toMatch(/^20\. /m);
+    expect(text).toContain("id: sp-011");
+    expect(text).not.toContain("id: sp-010");
+    expect(text).not.toContain("More transactions match");
+  });
+
+  it("accepts the last page (20) and still says rows remain; refuses page 21 before any API call", async () => {
+    mockSearchByPolygon.mockResolvedValueOnce(withCredits(spatialOf(50, 4000, { page: 20, limit: 50 })));
+    const ok = await client.callTool({ name: "search_transactions", arguments: { polygon, page: 20, limit: 50 } });
+    expect(ok.isError).toBeFalsy();
+    expect(mockSearchByPolygon).toHaveBeenCalledWith(expect.objectContaining({ limit: 50, page: 20 }), "test-api-key");
+    expect(getTextContent(ok)).toContain("Page limit reached (max 20)");
+    expect(getTextContent(ok)).toMatch(/^951\. /m);
+
+    vi.clearAllMocks();
+    const bad = await client.callTool({ name: "search_transactions", arguments: { polygon, page: 21 } });
+    expect(bad.isError).toBe(true);
+    expect(getTextContent(bad)).toContain("pages 1-20");
+    noApiCalls();
+  });
+
+  it("reports a page past the last page and names the total", async () => {
+    mockSearchByPolygon.mockResolvedValueOnce(withCredits(spatialOf(0, 24, { page: 4, limit: 10 })));
+    expect(await run({ page: 4, limit: 10 })).toContain("Page 4 is past the last page (3; total 24).");
+  });
+
+  describe("a page the API does not confirm", () => {
+    it("refuses page 2 against an API without pagination instead of showing page 1 rows as page 2", async () => {
+      mockSearchByPolygon.mockResolvedValueOnce(withCredits(spatialOf(10, 130)));
+      const result = await client.callTool({ name: "search_transactions", arguments: { polygon, page: 2, limit: 10 } });
+      expect(result.isError).toBe(true);
+      expect(getTextContent(result)).toContain("Paging temporarily unavailable");
+      expect(getTextContent(result)).not.toContain("id: sp-001");
+    });
+
+    it("still serves page 1 against an API without pagination", async () => {
+      mockSearchByPolygon.mockResolvedValueOnce(withCredits(spatialOf(10, 130)));
+      const result = await client.callTool({ name: "search_transactions", arguments: { polygon, page: 1, limit: 10 } });
+      expect(result.isError).toBeFalsy();
+      expect(getTextContent(result)).toContain("Page 1 of 13 (10 per page; total 130). More pages: yes - next: page=2.");
+    });
+
+    it("serves page 1 when the API used a smaller page size than asked", async () => {
+      mockSearchByPolygon.mockResolvedValueOnce(withCredits(spatialOf(5, 130, { page: 1, limit: 5 })));
+      const result = await client.callTool({ name: "search_transactions", arguments: { polygon, page: 1, limit: 10 } });
+      expect(result.isError).toBeFalsy();
+      expect(getTextContent(result)).toContain("id: sp-001");
+    });
+
+    it.each([
+      ["another page", { page: 1, limit: 10 }],
+      ["another page size", { page: 2, limit: 20 }],
+    ])("refuses a reply that confirms %s", async (_name, served) => {
+      mockSearchByPolygon.mockResolvedValueOnce(withCredits(spatialOf(10, 130, served)));
+      const result = await client.callTool({ name: "search_transactions", arguments: { polygon, page: 2, limit: 10 } });
+      expect(result.isError).toBe(true);
+      expect(getTextContent(result)).toContain("Paging temporarily unavailable");
+    });
+  });
+
+  it("keeps the empty-reply contract: 'No ' first, the filters used after, the polygon itself not echoed", async () => {
+    mockSearchByPolygon.mockResolvedValueOnce(withCredits({ ...sampleSpatialResponse, features: [], total: 0, truncated: false }));
+    const text = await run({ minPrice: 999_999_999 });
+    expect(text.startsWith("No ")).toBe(true);
+    expect(text).toContain("minPrice=999999999");
+    expect(text).not.toContain("Polygon");
+    expect(text).not.toContain("coordinates");
+  });
+
+  describe("period line on a non-empty reply", () => {
+    const datedOf = (dates: Array<string | null>, total = dates.length, served?: { page: number; limit: number }): SpatialSearchResponse => ({
+      ...sampleSpatialResponse,
+      features: dates.map((d, i) => ({
+        ...sampleSpatialResponse.features[0]!,
+        properties: { ...sampleSpatialResponse.features[0]!.properties, id: `sp-${String(i + 1).padStart(3, "0")}`, transaction_date: d as string },
+      })),
+      truncated: total > dates.length,
+      total,
+      ...(served ? { pagination: { ...served, total, pages: Math.ceil(total / served.limit) } } : {}),
+    });
+
+    it("says there is no date filter and spans the dates of the rows shown, in any row order", async () => {
+      mockSearchByPolygon.mockResolvedValueOnce(withCredits(datedOf(["2023-02-01", "2019-03-01", "2024-05-03T00:00:00.000Z"])));
+      const text = await run({});
+      expect(text.startsWith("Found 3 transactions (showing 3):")).toBe(true);
+      expect(text).toContain("\n\nPeriod: no date filter (all dates); rows shown span 2019-03-01 to 2024-05-03\n---");
+      expect(text.indexOf("Period:")).toBeGreaterThan(text.indexOf("Polygon mode returns rows only"));
+    });
+
+    it("names the given range instead of 'no date filter'", async () => {
+      mockSearchByPolygon.mockResolvedValueOnce(withCredits(datedOf(["2024-01-10", "2023-06-01"])));
+      const both = await run({ dateFrom: "2023-01-01", dateTo: "2024-12-31" });
+      expect(both).toContain("Period: date filter 2023-01-01 to 2024-12-31; rows shown span 2023-06-01 to 2024-01-10");
+      expect(both).not.toContain("no date filter");
+
+      mockSearchByPolygon.mockResolvedValueOnce(withCredits(datedOf(["2024-01-10"])));
+      expect(await run({ dateFrom: "2023-01-01" })).toContain("Period: date filter from 2023-01-01; rows shown span 2024-01-10 to 2024-01-10");
+
+      mockSearchByPolygon.mockResolvedValueOnce(withCredits(datedOf(["2024-01-10"])));
+      expect(await run({ dateTo: "2024-12-31" })).toContain("Period: date filter up to 2024-12-31;");
+    });
+
+    it("treats an impossible date as no filter, keeping a valid bound", async () => {
+      mockSearchByPolygon.mockResolvedValueOnce(withCredits(datedOf(["2024-01-10"])));
+      const bad = await run({ dateFrom: "2024-04-31", dateTo: "2024-02-30" });
+      expect(bad).toContain("Period: no date filter (all dates); rows shown span 2024-01-10 to 2024-01-10");
+      expect(bad).not.toContain("date filter 2024-04-31");
+
+      mockSearchByPolygon.mockResolvedValueOnce(withCredits(datedOf(["2024-01-10"])));
+      expect(await run({ dateFrom: "2023-01-01", dateTo: "2024-13-01" })).toContain("Period: date filter from 2023-01-01;");
+    });
+
+    it("skips rows without a date, and drops the span when none has one", async () => {
+      mockSearchByPolygon.mockResolvedValueOnce(withCredits(datedOf(["2022-04-04", null, null])));
+      expect(await run({})).toContain("Period: no date filter (all dates); rows shown span 2022-04-04 to 2022-04-04");
+
+      mockSearchByPolygon.mockResolvedValueOnce(withCredits(datedOf([null, null])));
+      const text = await run({});
+      expect(text).toContain("\n\nPeriod: no date filter (all dates)\n---");
+      expect(text).not.toContain("rows shown span");
+    });
+
+    it("spans only the rows of the served page", async () => {
+      const dates = Array.from({ length: 10 }, () => "2021-02-02");
+      mockSearchByPolygon.mockResolvedValueOnce(withCredits(datedOf(dates, 130, { page: 2, limit: 10 })));
+      expect(await run({ page: 2, limit: 10 })).toContain("rows shown span 2021-02-02 to 2021-02-02");
+    });
+  });
+
+  it("honours format=full", async () => {
+    mockSearchByPolygon.mockResolvedValueOnce(withCredits(spatialOf(1, 1)));
+    const text = await run({ format: "full" });
+    expect(text).toContain("Date: ");
+    expect(text).not.toContain("Compact rows");
+  });
+
+  it.each([
+    ["teryt", { teryt: "1465" }, "teryt"],
+    ["parcelId", { parcelId: "146518_8.0108.27" }, "parcelId"],
+    ["buildingNumber", { buildingNumber: "12" }, "buildingNumber"],
+    ["summaryOnly", { summaryOnly: true }, "summaryOnly"],
+    ["groupBy", { groupBy: "year" }, "groupBy"],
+    ["floodRisk", { floodRisk: ["high"] }, "floodRisk"],
+    ["heritageStatus", { heritageStatus: ["listed"] }, "heritageStatus"],
+    ["landslideRisk", { landslideRisk: ["threatened"] }, "landslideRisk"],
+    ["a sort", { sort: "price" }, "sort"],
+    ["an explicit sort=date", { sort: "date" }, "sort"],
+    ["an order", { order: "asc" }, "order"],
+    ["a point", { latitude: 52.23, longitude: 21.01 }, "latitude, longitude"],
+    ["a radius", { radiusKm: 1 }, "radiusKm"],
+    ["several at once", { teryt: "1465", sort: "price", summaryOnly: true }, "teryt, summaryOnly, sort"],
+    ["a fractional page", { page: 1.5 }, "whole numbers"],
+    ["a fractional limit", { limit: 7.5 }, "whole numbers"],
+  ])("refuses a polygon with %s before any API call", async (_label, extra, fragment) => {
+    const result = await client.callTool({ name: "search_transactions", arguments: { polygon, ...extra } });
+    expect(result.isError).toBe(true);
+    expect(getTextContent(result)).toContain(fragment);
+    noApiCalls();
+  });
+
+  it("does not refuse values that say the same as an omitted argument", async () => {
+    mockSearchByPolygon.mockResolvedValueOnce(withCredits(sampleSpatialResponse));
+    const result = await client.callTool({
+      name: "search_transactions",
+      arguments: { polygon, summaryOnly: false, floodRisk: [], buildingNumber: "  ", parcelId: "" },
+    });
+    expect(result.isError).toBeFalsy();
+    expect(mockSearchByPolygon).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses more than 500 vertices at the schema, with no API call", async () => {
+    const ring: [number, number][] = Array.from({ length: 501 }, (_, i) => [21.0 + i * 0.0001, 52.2]);
+    ring.push(ring[0]!);
+    const result = await client.callTool({ name: "search_transactions", arguments: { polygon: { type: "Polygon", coordinates: [ring] } } });
+    expect(getTextContent(result)).toContain("500 total vertices");
+    noApiCalls();
+  });
+
+  it("applies the gate before the API key check", async () => {
+    const { createMcpServer } = await import("../index.js");
+    const server = createMcpServer(undefined as unknown as string);
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    await server.connect(serverTransport);
+    const keyless = new Client({ name: "keyless-polygon", version: "1.0.0" });
+    await keyless.connect(clientTransport);
+    const text = getTextContent(await keyless.callTool({ name: "search_transactions", arguments: { polygon, teryt: "1465" } }));
+    await keyless.close();
+    expect(text).toContain("teryt");
+    expect(text).not.toMatch(/API key|auth context/i);
+  });
+
+  it("declares polygon, leaves sort and order out of required and out of defaults, and no longer lists search_by_polygon", async () => {
+    const { tools } = await client.listTools();
+    const schema = tools.find((t) => t.name === "search_transactions")?.inputSchema as
+      { properties?: Record<string, { default?: unknown; description?: string }>; required?: string[] };
+    expect(Object.keys(schema.properties ?? {})).toContain("polygon");
+    expect(schema.required ?? []).not.toContain("sort");
+    expect(schema.required ?? []).not.toContain("order");
+    expect(schema.required ?? []).not.toContain("polygon");
+    expect(schema.properties?.sort?.default).toBeUndefined();
+    expect(schema.properties?.order?.default).toBeUndefined();
+    expect(schema.properties?.sort?.description).toContain("default date");
+    expect(schema.properties?.order?.description).toContain("default desc");
+    expect(tools.map((t) => t.name)).not.toContain("search_by_polygon");
+  });
+
+  it("states the polygon price in the description and in the page cost note", async () => {
+    const { tools } = await client.listTools();
+    expect(tools.find((t) => t.name === "search_transactions")?.description).toContain("costs 5 API tokens");
+    mockSearchByPolygon.mockResolvedValueOnce(withCredits(spatialOf(10, 30)));
+    expect(await run({ page: 1 })).toContain("(5 API tokens)");
+  });
+
+  it("keeps the place mode defaults when sort and order are omitted", async () => {
+    mockGetTransactions.mockResolvedValueOnce(withCredits(sampleTransactionsResponse));
+    mockGetTransactionsSummary.mockResolvedValueOnce(withCredits(sampleSummary));
+    await client.callTool({ name: "search_transactions", arguments: { location: "Mokotów" } });
+    expect(mockGetTransactions).toHaveBeenCalledWith(expect.objectContaining({ sort: "date", order: "desc" }), "test-api-key");
+    expect(mockSearchByPolygon).not.toHaveBeenCalled();
   });
 });
 
@@ -1561,7 +2179,7 @@ describe("summaryOnly mode", () => {
       expect(text).toContain("Avg area:");
       expect(text).not.toMatch(/^1\. /m);
       expect(text).not.toContain("id:");
-      expect(text).toContain("API tokens: 47 remaining as of this call (query cost: 1)");
+      expect(text).toContain("API tokens: 47 left (cost 1)");
     });
 
     it("derives the window from dateFrom and prints dateFrom as the period start", async () => {
@@ -1752,7 +2370,7 @@ describe("summaryOnly mode", () => {
       expect(text).toContain("Period: 2003-01-02 \u2013 2026-10-20");
       expect(text).not.toMatch(/^1\. /m);
       expect(text).not.toContain("id:");
-      expect(text).toContain("API tokens: 47 remaining as of this call (query cost: 1)");
+      expect(text).toContain("API tokens: 47 left (cost 1)");
     });
 
     it("derives the window from dateFrom", async () => {
@@ -1772,7 +2390,9 @@ describe("summaryOnly mode", () => {
 
       const result = await client.callTool({ name: "search_by_area", arguments: { ...areaArgs, summaryOnly: true } });
 
-      expect(getTextContent(result)).toBe(`No transactions found matching the criteria.\n---\nAPI tokens: 47 remaining as of this call (query cost: 1)`);
+      expect(getTextContent(result)).toBe(
+        "No transactions found matching the criteria.\nFilters used: latitude=52.23, longitude=21.01, radiusKm=1\nDefaults applied: transactionType=all, dates=all\n---\nAPI tokens: 47 left (cost 1)",
+      );
     });
 
     it("summaryOnly omitted keeps the rows + summary behaviour", async () => {
@@ -1784,6 +2404,164 @@ describe("summaryOnly mode", () => {
       expect(mockGetTransactions).toHaveBeenCalledTimes(1);
       expect(mockGetTransactionsSummary).toHaveBeenCalledTimes(1);
     });
+  });
+});
+
+// ── Tests: groupBy=year mode ───────────────────────────────────────
+
+describe("groupBy=year mode", () => {
+  const seriesCredits: CreditInfo = { balance: 47, cost: 1 };
+  const yearRow = (year: number, over: Record<string, unknown> = {}) => ({
+    year, from: `${year}-01-01`, to: `${year}-12-31`, partial_year: false,
+    total: 100, n_market: 80, median_price_m2: 12000, low_sample: false, ...over,
+  });
+  const seriesSummary: YearSeriesSummary = {
+    median_price_m2: 15200,
+    avg_area: 58.3,
+    min_date: "2003-01-02",
+    max_date: "2026-10-20",
+    total: 1234,
+    by_year_period: { from: "2025-01-01", to: "2026-10-26" },
+    by_year: [yearRow(2025, { total: 900, n_market: 700 }), yearRow(2026, { to: "2026-10-26", partial_year: true, total: 334, n_market: 250 })],
+  };
+  const summaryCall = () => mockGetTransactionsSummary.mock.calls[0]![0] as Record<string, unknown>;
+  const areaArgs = { latitude: 52.23, longitude: 21.01, radiusKm: 1 };
+
+  it.each([
+    ["search_transactions", { location: "Mokotów", propertyType: "unit" }],
+    ["search_by_area", { ...areaArgs, propertyType: "unit" }],
+  ])("%s calls only the summary endpoint and returns the table without rows", async (name, args) => {
+    mockGetTransactionsSummary.mockResolvedValueOnce({ data: seriesSummary, creditInfo: seriesCredits });
+
+    const text = getTextContent(await client.callTool({ name, arguments: { ...args, groupBy: "year" } }));
+
+    expect(mockGetTransactions).not.toHaveBeenCalled();
+    expect(mockGetTransactionsSummary).toHaveBeenCalledTimes(1);
+    expect(summaryCall()).toMatchObject({ propertyType: 4, groupBy: "year" });
+    expect(summaryCall().medianWindowMonths).toBeUndefined();
+    expect(text).toContain("Transactions per calendar year: 2025-01-01 – 2026-10-26");
+    expect(text).toMatch(/^2025 \| 900 \| .*12.?000.* \(n=700\)$/m);
+    expect(text).toContain("2026 (partial: 2026-01-01 – 2026-10-26)");
+    expect(text).not.toMatch(/^1\. /m);
+    expect(text).not.toContain("id:");
+    expect(text).toContain("API tokens: 47 left (cost 1)");
+  });
+
+  it("sends the bbox of search_by_area with groupBy", async () => {
+    mockGetTransactionsSummary.mockResolvedValueOnce({ data: seriesSummary, creditInfo: seriesCredits });
+
+    await client.callTool({ name: "search_by_area", arguments: { ...areaArgs, groupBy: "year" } });
+
+    expect((summaryCall() as { bbox: string }).bbox.split(",")).toHaveLength(4);
+  });
+
+  it.each([
+    ["search_transactions", { location: "Mokotów", page: 2 }],
+    ["search_by_area", { ...areaArgs, page: 2 }],
+  ])("%s: groupBy wins over summaryOnly and paging, so the reply is the series", async (name, args) => {
+    mockGetTransactionsSummary.mockResolvedValueOnce({ data: seriesSummary, creditInfo: seriesCredits });
+
+    const text = getTextContent(await client.callTool({ name, arguments: { ...args, summaryOnly: true, groupBy: "year" } }));
+
+    expect(mockGetTransactions).not.toHaveBeenCalled();
+    expect(mockGetTransactionsSummary).toHaveBeenCalledTimes(1);
+    expect(summaryCall()).toMatchObject({ groupBy: "year" });
+    expect(summaryCall().medianWindowMonths).toBeUndefined();
+    expect(text).toContain("Year | Transactions | Median price/m² (n)");
+    expect(text).not.toContain("Total transactions:");
+    expect(text).not.toContain("Page ");
+  });
+
+  it("keeps the caller's date range and the land-use hint and mpzp warning", async () => {
+    mockGetTransactionsSummary.mockResolvedValueOnce({ data: seriesSummary, creditInfo: seriesCredits });
+
+    const text = getTextContent(await client.callTool({
+      name: "search_transactions",
+      arguments: { location: "Mokotów", propertyType: "land", mpzpDesignation: "ZZZ", dateFrom: "2020-01-01", dateTo: "2024-12-31", groupBy: "year" },
+    }));
+
+    expect(summaryCall()).toMatchObject({ dateFrom: "2020-01-01", dateTo: "2024-12-31", groupBy: "year" });
+    expect(text).toContain("Tip: these land results mix");
+    expect(text).toContain("unrecognised mpzpDesignation");
+  });
+
+  it("renders an empty set as a table with a 'no registered deeds' row per year", async () => {
+    const empty: YearSeriesSummary = {
+      ...seriesSummary, total: 0, median_price_m2: null, avg_area: null, min_date: null, max_date: null,
+      by_year: [yearRow(2025, { total: 0, n_market: 0, median_price_m2: null }), yearRow(2026, { to: "2026-10-26", partial_year: true, total: 0, n_market: 0, median_price_m2: null })],
+    };
+    mockGetTransactionsSummary.mockResolvedValueOnce({ data: empty, creditInfo: seriesCredits });
+
+    const text = getTextContent(await client.callTool({ name: "search_transactions", arguments: { location: "Mokotów", groupBy: "year" } }));
+
+    expect(text).toContain("2025 | 0 | no registered deeds");
+    expect(text).toContain("2026 (partial: 2026-01-01 – 2026-10-26) | 0 | no registered deeds");
+  });
+
+  describe("on an empty set", () => {
+    const emptySeries: YearSeriesSummary = {
+      ...seriesSummary, total: 0, median_price_m2: null, avg_area: null, min_date: null, max_date: null,
+      by_year: [yearRow(2025, { total: 0, n_market: 0, median_price_m2: null })],
+    };
+    const ask = async (name: string, args: Record<string, unknown>) => {
+      mockGetTransactionsSummary.mockResolvedValueOnce({ data: emptySeries, creditInfo: seriesCredits });
+      return getTextContent(await client.callTool({ name, arguments: { ...args, groupBy: "year" } }));
+    };
+
+    it.each([
+      ["search_transactions", { location: "Mokotów" }, "Filters used: location=Mokotów"],
+      ["search_transactions", areaArgs, "Filters used: latitude=52.23, longitude=21.01, radiusKm=1"],
+      ["search_by_area", areaArgs, "Filters used: latitude=52.23, longitude=21.01, radiusKm=1"],
+    ])("%s echoes the filters after the table, without groupBy and without a second period", async (name, args, filters) => {
+      const text = await ask(name, args);
+      expect(text.startsWith("No transactions found matching the criteria.\n")).toBe(true);
+      expect(text).toContain(`\n${filters}\nDefaults applied: transactionType=all\n`);
+      expect(text).not.toContain("groupBy=");
+      expect(text).not.toContain("dates=all");
+      expect(text.indexOf("Filters used")).toBeGreaterThan(text.indexOf("Transactions count every registered deed"));
+    });
+
+    it("drops the transactionType default once it was given", async () => {
+      const text = await ask("search_transactions", { location: "Mokotów", transactionType: ["free_market"], dateFrom: "2025-01-01" });
+      expect(text).toContain("\nFilters used: location=Mokotów, transactionType=free_market, dateFrom=2025-01-01\n");
+      expect(text).not.toContain("Defaults applied");
+    });
+
+    it("adds nothing to a non-empty series", async () => {
+      mockGetTransactionsSummary.mockResolvedValueOnce({ data: seriesSummary, creditInfo: seriesCredits });
+      const text = getTextContent(await client.callTool({ name: "search_transactions", arguments: { location: "Mokotów", groupBy: "year" } }));
+      expect(text).not.toContain("Filters used");
+      expect(text).not.toContain("Defaults applied");
+    });
+  });
+
+  it("surfaces an API range error instead of swallowing it", async () => {
+    mockGetTransactionsSummary.mockRejectedValueOnce(new Error("API error: HTTP 400 groupBy=year spans at most 20 calendar years; narrow dateFrom/dateTo"));
+
+    const result = await client.callTool({ name: "search_transactions", arguments: { location: "Mokotów", dateFrom: "2000-01-01", groupBy: "year" } });
+
+    expect(result.isError).toBe(true);
+    expect(getTextContent(result)).toContain("spans at most 20 calendar years");
+  });
+
+  it("rejects a groupBy value other than 'year' before any API call", async () => {
+    const result = await client.callTool({ name: "search_transactions", arguments: { location: "Mokotów", groupBy: "month" } });
+
+    expect(result.isError).toBe(true);
+    expect(mockGetTransactionsSummary).not.toHaveBeenCalled();
+    expect(mockGetTransactions).not.toHaveBeenCalled();
+  });
+
+  it("without groupBy the rows + summary behaviour is unchanged and no groupBy is sent", async () => {
+    mockGetTransactions.mockResolvedValueOnce(withCredits(sampleTransactionsResponse));
+    mockGetTransactionsSummary.mockResolvedValueOnce(withCredits(sampleSummary));
+
+    await client.callTool({ name: "search_transactions", arguments: { location: "Mokotów" } });
+
+    expect(mockGetTransactions).toHaveBeenCalledTimes(1);
+    expect(mockGetTransactionsSummary).toHaveBeenCalledTimes(1);
+    expect(summaryCall().groupBy).toBeUndefined();
+    expect(mockGetTransactions.mock.calls[0]![0]).not.toHaveProperty("groupBy");
   });
 });
 
@@ -1799,7 +2577,7 @@ describe.each([
     mockGetTransactions.mockResolvedValueOnce(withInfo(sampleTransactionsResponse, { balance: 48, cost: 2 }));
     mockGetTransactionsSummary.mockResolvedValueOnce(withInfo(sampleSummary, { balance: 47, cost: 1 }));
 
-    expect(await callTool()).toContain("API tokens: 47 remaining as of this call (query cost: 3)");
+    expect(await callTool()).toContain("API tokens: 47 left (cost 3)");
   });
 
   it("charges only the list when the summary fails, and says the summary is unavailable", async () => {
@@ -1809,7 +2587,7 @@ describe.each([
     const text = await callTool();
 
     expect(text).toContain("Summary statistics unavailable");
-    expect(text).toContain("API tokens: 48 remaining as of this call (query cost: 2)");
+    expect(text).toContain("API tokens: 48 left (cost 2)");
   });
 
   it("shows only the list cost, with no refund claim, when the summary is rejected by a network timeout", async () => {
@@ -1821,7 +2599,7 @@ describe.each([
     const text = await callTool();
 
     expect(text).toContain("Summary statistics unavailable");
-    expect(text).toContain("API tokens: 48 remaining as of this call (query cost: 2)");
+    expect(text).toContain("API tokens: 48 left (cost 2)");
     expect(text).not.toMatch(/refund/i);
   });
 
@@ -1835,7 +2613,7 @@ describe.each([
     mockGetTransactionsSummary.mockImplementationOnce(() => resolvesAfter(1, withInfo(sampleSummary, { balance: 49, cost: 1 })));
     const summaryFirst = await callTool();
 
-    const footer = "API tokens: 47 remaining as of this call (query cost: 3)";
+    const footer = "API tokens: 47 left (cost 3)";
     expect(listFirst).toContain(footer);
     expect(summaryFirst).toContain(footer);
   });
@@ -1844,7 +2622,7 @@ describe.each([
     mockGetTransactions.mockResolvedValueOnce(withInfo(sampleTransactionsResponse, { balance: 50, cost: 2, refunded: 2 }));
     mockGetTransactionsSummary.mockResolvedValueOnce(withInfo(sampleSummary, { balance: 49, cost: 1 }));
 
-    expect(await callTool()).toContain("API tokens: 49 remaining as of this call (query cost: 1, 2 refunded)");
+    expect(await callTool()).toContain("API tokens: 49 left (cost 1, 2 refunded)");
   });
 
   it("omits the footer when neither call carries credit headers", async () => {
@@ -1861,7 +2639,7 @@ describe.each([
     mockGetTransactions.mockResolvedValueOnce(withInfo(sampleTransactionsResponse, null));
     mockGetTransactionsSummary.mockResolvedValueOnce(withInfo(sampleSummary, { balance: 47, cost: 1 }));
 
-    expect(await callTool()).toContain("API tokens: 47 remaining as of this call (query cost: 1)");
+    expect(await callTool()).toContain("API tokens: 47 left (cost 1)");
   });
 
   it("warns about a low balance and names the free tools", async () => {
@@ -1869,7 +2647,7 @@ describe.each([
     mockGetTransactionsSummary.mockResolvedValueOnce(withInfo(sampleSummary, { balance: 43, cost: 1 }));
 
     expect(await callTool()).toContain(
-      "Low balance: 43 tokens left - a parcel report costs 45; free tools: list_locations, search_parcels, resolve_parcel",
+      "Low balance: 43 tokens left - a parcel report costs 45; free tools: list_locations, resolve_parcel",
     );
   });
 });
@@ -1884,7 +2662,7 @@ describe("get_market_overview", () => {
     const text = getTextContent(result);
 
     expect(text).toContain("Cenogram");
-    expect(text).toMatch(/8.?194.?025/); // total count with possible separators
+    expect(text).toMatch(/1.?000.?000/); // total count with possible separators
     expect(text).toContain("2003");
   });
 
@@ -1895,7 +2673,7 @@ describe("get_market_overview", () => {
     const text = getTextContent(result);
 
     expect(text).toMatch(/API tokens.*48/);
-    expect(text).toContain("query cost: 2");
+    expect(text).toContain("cost 2");
   });
 
   it("returns isError flag on API failure", async () => {
@@ -1982,7 +2760,7 @@ describe("list_locations lazy city key", () => {
     expect(text).toContain("Żoliborz");
     expect(text).toContain("Praga-Południe");
     // Merged search always reads the free TERYT source too → a zero-cost footer.
-    expect(text).toContain("query cost: 0)");
+    expect(text).toContain("cost 0)");
   });
 
   it("trailing whitespace 'Warszawa ' still resolves lazily", async () => {
@@ -2128,6 +2906,76 @@ describe("resolve_parcel", () => {
     expect(mockResolveParcel).not.toHaveBeenCalled();
   });
 
+  describe("prefix mode", () => {
+    it("calls the prefix search route, not the resolve route, and renders resolve-style rows", async () => {
+      mockSearchParcels.mockResolvedValueOnce({ data: sampleParcels, creditInfo: null });
+
+      const result = await client.callTool({ name: "resolve_parcel", arguments: { prefix: "146518_8.01", limit: 2 } });
+      const text = getTextContent(result);
+
+      expect(mockSearchParcels).toHaveBeenCalledWith("146518_8.01", 2, "test-api-key");
+      expect(mockResolveParcel).not.toHaveBeenCalled();
+      expect(text).toContain('Id prefix matches for "146518_8.01" (2)');
+      expect(text).toContain("146518_8.0108.27");
+      expect(text).toContain("District: Wawer | Area: ");
+      expect(text).toContain("52.1234");
+      expect(text).toContain("Query cost: 0 API tokens");
+      expect(text).not.toContain("Cadastral copy as of");
+    });
+
+    it("flags a full page as possibly truncated and a short page as complete", async () => {
+      mockSearchParcels.mockResolvedValueOnce({ data: sampleParcels, creditInfo: null });
+      const full = getTextContent(await client.callTool({ name: "resolve_parcel", arguments: { prefix: "146518_8.01", limit: 2 } }));
+      expect(full).toContain("lengthen the id prefix");
+
+      mockSearchParcels.mockResolvedValueOnce({ data: sampleParcels, creditInfo: null });
+      const short = getTextContent(await client.callTool({ name: "resolve_parcel", arguments: { prefix: "146518_8.01", limit: 3 } }));
+      expect(short).not.toContain("lengthen the id prefix");
+    });
+
+    it("says an empty list is not proof that the parcel does not exist", async () => {
+      mockSearchParcels.mockResolvedValueOnce({ data: { results: [] }, creditInfo: null });
+
+      const text = getTextContent(await client.callTool({ name: "resolve_parcel", arguments: { prefix: "999999" } }));
+
+      expect(mockSearchParcels).toHaveBeenCalledWith("999999", undefined, "test-api-key");
+      expect(text).toContain('No parcels found for the id prefix "999999"');
+      expect(text).toContain("never report");
+    });
+
+    it("refuses prefix combined with another mode before any API call", async () => {
+      for (const extra of [{ q: "Wawer 27" }, { parcelId: "146518_8.0108.27" }, { lat: 52.1, lng: 21.0 }]) {
+        const text = getTextContent(await client.callTool({ name: "resolve_parcel", arguments: { prefix: "146518", ...extra } }));
+        expect(text).toContain("exactly one lookup mode");
+      }
+      expect(mockSearchParcels).not.toHaveBeenCalled();
+      expect(mockResolveParcel).not.toHaveBeenCalled();
+    });
+
+    it("refuses limit without prefix before any API call", async () => {
+      const text = getTextContent(await client.callTool({ name: "resolve_parcel", arguments: { q: "Wawer 27", limit: 3 } }));
+      expect(text).toContain("limit applies only with prefix");
+      expect(mockSearchParcels).not.toHaveBeenCalled();
+      expect(mockResolveParcel).not.toHaveBeenCalled();
+    });
+
+    it("rejects a short prefix and an out-of-range or fractional limit at the schema", async () => {
+      for (const args of [{ prefix: "14" }, { prefix: "146518", limit: 11 }, { prefix: "146518", limit: 0 }, { prefix: "146518", limit: 2.5 }]) {
+        const result = await client.callTool({ name: "resolve_parcel", arguments: args });
+        expect(result.isError, JSON.stringify(args)).toBe(true);
+      }
+      expect(mockSearchParcels).not.toHaveBeenCalled();
+    });
+
+    it("keeps search_parcels callable while it is absent from tools/list", async () => {
+      const { tools } = await client.listTools();
+      expect(tools.map((t) => t.name)).not.toContain("search_parcels");
+      mockSearchParcels.mockResolvedValueOnce(withCredits(sampleParcels));
+      const text = getTextContent(await client.callTool({ name: "search_parcels", arguments: { q: "146518" } }));
+      expect(text).toContain("Found 2 parcels matching");
+    });
+  });
+
   it("surfaces not_covered as a refunded miss", async () => {
     mockResolveParcel.mockResolvedValueOnce(withCredits({
       query: { mode: "q", q: "Nieznane 999" },
@@ -2141,6 +2989,41 @@ describe("resolve_parcel", () => {
     const text = getTextContent(result);
     expect(text).toContain("No parcel matched");
     expect(text).toContain("refunded");
+  });
+
+  describe("lookup echo on a miss", () => {
+    const miss = (query: ParcelResolveResponse["query"], coverage: ParcelResolveResponse["coverage"] = "not_covered") =>
+      withCredits({ query, coverage, as_of: null, matches: [], truncated: false } satisfies ParcelResolveResponse);
+
+    it("repeats the q the API looked up, after the unchanged opening", async () => {
+      mockResolveParcel.mockResolvedValueOnce(miss({ mode: "q", q: "Nieznane 999" }));
+      const text = getTextContent(await client.callTool({ name: "resolve_parcel", arguments: { q: "Nieznane 999" } }));
+      expect(text.startsWith("No parcel matched (the credit is refunded).")).toBe(true);
+      expect(text).toContain('\nLooked up: q="Nieznane 999"');
+    });
+
+    it("repeats a full parcelId and a lat/lng pair", async () => {
+      mockResolveParcel.mockResolvedValueOnce(miss({ mode: "parcelId", parcelId: "146518_8.0101.27" }));
+      const byId = getTextContent(await client.callTool({ name: "resolve_parcel", arguments: { parcelId: "146518_8.0101.27" } }));
+      expect(byId.startsWith("No parcel matched (the credit is refunded).")).toBe(true);
+      expect(byId).toContain('\nLooked up: parcelId="146518_8.0101.27"');
+
+      mockResolveParcel.mockResolvedValueOnce(miss({ mode: "latlng", lat: 52.1, lng: 21.2 }));
+      const byPoint = getTextContent(await client.callTool({ name: "resolve_parcel", arguments: { lat: 52.1, lng: 21.2 } }));
+      expect(byPoint).toContain("\nLooked up: lat=52.1, lng=21.2");
+    });
+
+    it("sits before the cost footer and adds nothing to not_computed, a hit or a prefix miss", async () => {
+      mockResolveParcel.mockResolvedValueOnce(miss({ mode: "q", q: "Nieznane 999" }));
+      const text = getTextContent(await client.callTool({ name: "resolve_parcel", arguments: { q: "Nieznane 999" } }));
+      expect(text.indexOf("Looked up:")).toBeLessThan(text.indexOf("API tokens:"));
+
+      mockResolveParcel.mockResolvedValueOnce(miss({ mode: "q", q: "Wawer 27" }, "not_computed"));
+      expect(getTextContent(await client.callTool({ name: "resolve_parcel", arguments: { q: "Wawer 27" } }))).not.toContain("Looked up:");
+
+      mockSearchParcels.mockResolvedValueOnce(withCredits({ results: [] }));
+      expect(getTextContent(await client.callTool({ name: "resolve_parcel", arguments: { prefix: "999999" } }))).not.toContain("Looked up:");
+    });
   });
 });
 
@@ -2164,7 +3047,7 @@ const sampleValuation: ValuationResponse = {
     radius_m: 1000,
     window_months: 24,
     comparables: [
-      { distance_m: 210, transaction_date: "2025-08-12", area_m2: 54, price_per_m2: 21500, rooms: 3, floor: 4, market_type: "secondary", district: "Mokotów", has_unit_number: true, unit_number: "11_LOK" },
+      { distance_m: 210, transaction_date: "2025-08-12", area_m2: 54, price_per_m2: 21500, rooms: 3, floor: 4, market_type: "secondary", district: "Mokotów", has_unit_number: true, unit_number: null },
     ],
   },
   quality: {
@@ -2192,7 +3075,7 @@ describe("estimate_value", () => {
     expect(text).toContain("Confidence: high");
     expect(text).toContain("Mokotów");
     expect(text).toContain("operat szacunkowy");
-    expect(text).toContain("API tokens: 48 remaining");
+    expect(text).toContain("API tokens: 48 left");
   });
 
   it("passes parcelId + optional rooms/market", async () => {
@@ -2277,6 +3160,41 @@ describe("estimate_value", () => {
     expect(text).toContain("No estimate");
     expect(text).toContain("refunded");
   });
+
+  describe("assumptions line", () => {
+    const noData = {
+      ...sampleValuation,
+      segment: { ...sampleValuation.segment, rooms: 3, market_type: "secondary" },
+      result: {
+        estimated_value: null, price_per_m2: null,
+        value_range_likely: { low: null, high: null }, value_range_wide: { low: null, high: null },
+        confidence: null, confidence_band: null,
+      },
+      inputs: { comps_total: 2, radius_m: null, window_months: 36, comparables: null },
+      quality: { ...sampleValuation.quality, coverage: "no_data", as_of: null, accuracy_segment: null, ess: null },
+    } satisfies ValuationResponse;
+
+    it("closes a no-estimate reply with the segment and window the API used, before the cost footer", async () => {
+      mockGetValuation.mockResolvedValueOnce(withCredits(noData));
+      const text = getTextContent(await client.callTool({ name: "estimate_value", arguments: { lat: 52.9, lng: 19.1, area: 55, rooms: 3, market: "secondary" } }));
+      expect(text.startsWith("Apartment value estimate")).toBe(true);
+      expect(text).toContain("\n\nAssumptions: area 55 m², rooms 3, market secondary, comparables window 36 months\n---\nAPI tokens:");
+    });
+
+    it("reads an unset rooms as any and a default market as all, on a successful estimate too", async () => {
+      mockGetValuation.mockResolvedValueOnce(withCredits(sampleValuation));
+      const text = getTextContent(await client.callTool({ name: "estimate_value", arguments: { lat: 52.2297, lng: 21.0122, area: 55 } }));
+      expect(text).toContain("Estimated value:");
+      expect(text).toContain("\n\nAssumptions: area 55 m², rooms any, market all, comparables window 24 months\n---");
+    });
+
+    it("adds nothing to an unrenderable response", async () => {
+      mockGetValuation.mockResolvedValueOnce(withCredits({ ...sampleValuation, segment: undefined } as unknown as ValuationResponse));
+      const text = getTextContent(await client.callTool({ name: "estimate_value", arguments: { lat: 52.2, lng: 21.0, area: 55 } }));
+      expect(text).toContain("Unexpected response");
+      expect(text).not.toContain("Assumptions:");
+    });
+  });
 });
 
 // ── Tests: estimate_land_value ─────────────────────────────────────
@@ -2327,7 +3245,7 @@ describe("estimate_land_value", () => {
     expect(text).toContain("Confidence: medium");
     expect(text).toContain("Stare Babice");
     expect(text).toContain("operat szacunkowy");
-    expect(text).toContain("API tokens: 48 remaining");
+    expect(text).toContain("API tokens: 48 left");
   });
 
   it("passes parcelId with no area (resolved from the cadastre) + optional landType", async () => {
@@ -2387,6 +3305,56 @@ describe("estimate_land_value", () => {
     expect(text).toContain("refunded");
   });
 
+  describe("assumptions line", () => {
+    const noData = {
+      ...sampleLandValuation,
+      segment: { property_type: "land", land_type: "agricultural", area_m2: 3000, area_source: "cadastre", mpzp_designation: ["MN", "MW"] },
+      result: {
+        estimated_value: null, price_per_m2: null, price_per_ha: null,
+        value_range_likely: { low: null, high: null }, value_range_wide: { low: null, high: null },
+        confidence: null, confidence_band: null,
+      },
+      inputs: { comps_total: 1, radius_m: null, window_months: 36, comparables: null },
+      quality: { ...sampleLandValuation.quality, coverage: "no_data", as_of: null, ess: null },
+    } satisfies LandValuationResponse;
+
+    it("closes a no-estimate reply with land type, designation, area and window, before the cost footer", async () => {
+      mockGetLandValuation.mockResolvedValueOnce(withCredits(noData));
+      const text = getTextContent(await client.callTool({ name: "estimate_land_value", arguments: { lat: 53.4, lng: 18.2, area: 3000 } }));
+      expect(text.startsWith("Agricultural land value estimate")).toBe(true);
+      expect(text).toContain("\n\nAssumptions: land type agricultural, designation MN,MW, area 3000 m² (cadastre), comparables window 36 months\n---\nAPI tokens:");
+    });
+
+    it("reads no designation as any and an unknown area as n/a, on a successful estimate too", async () => {
+      mockGetLandValuation.mockResolvedValueOnce(withCredits(sampleLandValuation));
+      const priced = getTextContent(await client.callTool({ name: "estimate_land_value", arguments: { lat: 52.3326, lng: 20.879, area: 1500 } }));
+      expect(priced).toContain("Estimated value:");
+      expect(priced).toContain("\n\nAssumptions: land type plot, designation any, area 1500 m² (caller), comparables window 24 months\n---");
+
+      mockGetLandValuation.mockResolvedValueOnce(withCredits({ ...noData, segment: { ...noData.segment, area_m2: null, area_source: null, mpzp_designation: null } }));
+      const unknownArea = getTextContent(await client.callTool({ name: "estimate_land_value", arguments: { parcelId: "146502_8.0403.10" } }));
+      expect(unknownArea).toContain("designation any, area n/a, comparables window 36 months");
+    });
+
+    it("keeps an echoed designation on one line and free of angle brackets", async () => {
+      mockGetLandValuation.mockResolvedValueOnce(withCredits({
+        ...noData,
+        segment: { ...noData.segment, mpzp_designation: ["Zzzqq\n\n<b>QXA No estimate: QXB"] },
+      }));
+      const text = getTextContent(await client.callTool({ name: "estimate_land_value", arguments: { parcelId: "146518_8.0001.1/1", mpzpDesignation: "Zzzqq" } }));
+      const line = text.split("\n").find((l) => l.startsWith("Assumptions:"));
+      expect(line).toContain("designation Zzzqq bQXA No estimate: QXB,");
+      expect(text).not.toContain("<b>");
+    });
+
+    it("leaves a locked reply without the line (a missing account is not missing data)", async () => {
+      mockGetLandValuation.mockResolvedValueOnce(withCredits({ ...noData, locked: true }));
+      const text = getTextContent(await client.callTool({ name: "estimate_land_value", arguments: { lat: 53.4, lng: 18.2, area: 3000 } }));
+      expect(text).toContain("needs a signed-in account");
+      expect(text).not.toContain("Assumptions:");
+    });
+  });
+
   // A 503 carrying the feature-off mode degrades into a plain message and must NOT be reported to
   // error tracking.
   it("degrades a feature-off 503 into a plain unavailable message without reporting", async () => {
@@ -2424,13 +3392,13 @@ const samplePermitsArea: PermitsAreaResponse = {
     {
       record_kind: "permit", intent_type: "new_building", object_category: "XIII", works_type: "new_construction",
       status: null, decision_date: "2026-03-02", intake_date: "2025-11-20", authority: "Starosta Powiatu Piaseczyńskiego",
-      address_street: "ul. Osiedlowa", address_number: "50A", address_city: "Józefosław", volume_m3: 18234.4,
+      address_street: "ul. Wzorcowa", address_number: "7A", address_city: "Józefosław", volume_m3: 10000,
     },
   ],
   truncated: false,
   aggregate: {
     case_count: 1,
-    by_year: [{ year: 2026, by_category: [{ object_category: "XIII", case_count: 1, volume_m3_sum: 18234.4, volume_m3_known: 1 }] }],
+    by_year: [{ year: 2026, by_category: [{ object_category: "XIII", case_count: 1, volume_m3_sum: 10000, volume_m3_known: 1 }] }],
   },
   parcels_in_radius: 4821,
   corpus_coverage: { basis: "cadastral_partial", held_parcels: null, source_parcels: null, held_pct: null, counties: null, as_of: "2026-09-01", note: "n/a" },
@@ -2457,9 +3425,9 @@ describe("get_permits_in_area", () => {
     );
     expect(text).toContain("Parcels we hold in this circle: 4,821");
     expect(text).toContain("2026 | XIII multi-family | 1");
-    expect(text).toContain("ul. Osiedlowa 50A");
+    expect(text).toContain("ul. Wzorcowa 7A");
     expect(text).toContain("Note: Cases are matched through the parcel geometry we hold.");
-    expect(text).toContain("API tokens: 48 remaining");
+    expect(text).toContain("API tokens: 48 left");
   });
 
   it("rejects a radius above 2 km and a point outside Poland before calling the API", async () => {
@@ -2701,61 +3669,148 @@ describe("search_by_polygon - page", () => {
     type: "Polygon" as const,
     coordinates: [[[21.0, 52.2], [21.01, 52.2], [21.01, 52.21], [21.0, 52.21], [21.0, 52.2]]],
   };
-  const spatialOf = (n: number, total: number): SpatialSearchResponse => ({
-    ...sampleSpatialResponse,
-    features: Array.from({ length: n }, (_, i) => ({
-      ...sampleSpatialResponse.features[0]!,
-      properties: { ...sampleSpatialResponse.features[0]!.properties, id: `sp-${String(i + 1).padStart(3, "0")}` },
-    })),
-    truncated: total > n,
-    total,
-  });
+  // The reply is the requested page alone, as the API sends it, confirmed by `pagination`.
+  const pageOf = (page: number, n: number, total: number): SpatialSearchResponse => {
+    const start = (page - 1) * 50;
+    return {
+      ...sampleSpatialResponse,
+      features: Array.from({ length: n }, (_, i) => ({
+        ...sampleSpatialResponse.features[0]!,
+        properties: { ...sampleSpatialResponse.features[0]!.properties, id: `sp-${String(start + i + 1).padStart(3, "0")}` },
+      })),
+      truncated: n >= 50,
+      total,
+      pagination: { page, limit: 50, total, pages: Math.ceil(total / 50) },
+    };
+  };
+  const callPage = async (args: Record<string, unknown>) =>
+    client.callTool({ name: "search_by_polygon", arguments: { polygon, ...args } });
 
-  it("asks for rows 1..page*50 (page wins over limit) and shows rows 51-100 on page 2", async () => {
-    mockSearchByPolygon.mockResolvedValueOnce(withCredits(spatialOf(100, 130)));
+  it.each([
+    [1, 50, "1", "50"],
+    [2, 50, "51", "100"],
+    [3, 30, "101", "130"],
+  ].flatMap(([page, rows, first, last]) => (["compact", "full"] as const).map((format) => [page, format, rows, first, last] as [number, string, number, string, string])),
+  )("asks for page %i (%s) with the page size as limit (page wins over limit) and numbers rows from the page offset", async (page, format, rows, first, last) => {
+    mockSearchByPolygon.mockResolvedValueOnce(withCredits(pageOf(page, rows, 130)));
 
-    const text = getTextContent(await client.callTool({ name: "search_by_polygon", arguments: { polygon, page: 2, limit: 7 } }));
+    const text = getTextContent(await callPage({ page, limit: 7, format }));
 
-    expect(mockSearchByPolygon).toHaveBeenCalledWith(expect.objectContaining({ limit: 100 }), "test-api-key");
-    expect(text).toContain("Page 2 of 3 (50 per page; total 130). More pages: yes - next: page=3.");
+    expect(mockSearchByPolygon).toHaveBeenCalledWith(expect.objectContaining({ limit: 50, page }), "test-api-key");
+    expect(text).toContain(`Page ${page} of 3 (50 per page; total 130).`);
     expect(text).toContain("Each page is a separate call billed like the first (5 API tokens).");
-    expect(text).toMatch(/^51\. /m);
-    expect(text).toMatch(/^100\. /m);
-    expect(text).toContain("id: sp-051");
-    expect(text).not.toContain("id: sp-050");
+    expect(text).toMatch(new RegExp(`^${first}\\. `, "m"));
+    expect(text).toMatch(new RegExp(`^${last}\\. `, "m"));
+    expect(text).toContain(`id: sp-${first.padStart(3, "0")}`);
+    expect(text).not.toContain(`id: sp-${String(Number(first) - 1).padStart(3, "0")}`);
     expect(text).not.toContain("truncated");
   });
 
-  it("says no more pages on the last page", async () => {
-    mockSearchByPolygon.mockResolvedValueOnce(withCredits(spatialOf(130, 130)));
-
-    const text = getTextContent(await client.callTool({ name: "search_by_polygon", arguments: { polygon, page: 3 } }));
-
-    expect(mockSearchByPolygon).toHaveBeenCalledWith(expect.objectContaining({ limit: 150 }), "test-api-key");
-    expect(text).toContain("Page 3 of 3 (50 per page; total 130). More pages: no.");
-    expect(text).toMatch(/^130\. /m);
+  it.each([["compact"], ["full"]])("shows page 20 rows 951-1000 in %s format and says the page limit is reached", async (format) => {
+    mockSearchByPolygon.mockResolvedValueOnce(withCredits(pageOf(20, 50, 2500)));
+    const ok = await callPage({ page: 20, format });
+    expect(ok.isError).toBeFalsy();
+    expect(mockSearchByPolygon).toHaveBeenCalledWith(expect.objectContaining({ limit: 50, page: 20 }), "test-api-key");
+    const text = getTextContent(ok);
+    expect(text).toContain("Page 20 of 20");
+    expect(text).toContain("Page limit reached (max 20)");
+    expect(text).toMatch(/^951\. /m);
+    expect(text).toMatch(/^1000\. /m);
+    expect(text).toContain("id: sp-951");
   });
 
-  it("accepts page 20 (the cap, limit 1000) and rejects page 21 before calling the API", async () => {
-    mockSearchByPolygon.mockResolvedValueOnce(withCredits(spatialOf(1000, 2500)));
-    const ok = await client.callTool({ name: "search_by_polygon", arguments: { polygon, page: 20 } });
-    expect(ok.isError).toBeFalsy();
-    expect(mockSearchByPolygon).toHaveBeenCalledWith(expect.objectContaining({ limit: 1000 }), "test-api-key");
-    expect(getTextContent(ok)).toContain("Page 20 of 20");
-    expect(getTextContent(ok)).toContain("Page limit reached (max 20)");
-
-    mockSearchByPolygon.mockClear();
-    const bad = await client.callTool({ name: "search_by_polygon", arguments: { polygon, page: 21 } });
+  it("rejects page 21 before calling the API", async () => {
+    const bad = await callPage({ page: 21 });
     expect(bad.isError).toBe(true);
     expect(mockSearchByPolygon).not.toHaveBeenCalled();
   });
 
-  it("reports a page past the last page", async () => {
-    mockSearchByPolygon.mockResolvedValueOnce(withCredits(spatialOf(130, 130)));
+  it("past the last page says how many rows there are in total", async () => {
+    mockSearchByPolygon.mockResolvedValueOnce(withCredits(pageOf(4, 0, 130)));
 
-    const text = getTextContent(await client.callTool({ name: "search_by_polygon", arguments: { polygon, page: 4 } }));
+    const text = getTextContent(await callPage({ page: 4 }));
 
-    expect(text).toContain("Page 4 is past the last page (3).");
+    expect(text).toContain("Page 4 is past the last page (3; total 130).");
+  });
+
+  describe("a page the API does not confirm", () => {
+    it("refuses page 2 against an API without pagination instead of showing page 1 rows as page 2", async () => {
+      mockSearchByPolygon.mockResolvedValueOnce(withCredits({ ...pageOf(1, 50, 130), pagination: undefined }));
+      const result = await callPage({ page: 2 });
+      expect(result.isError).toBe(true);
+      expect(getTextContent(result)).toContain("Paging temporarily unavailable");
+      expect(getTextContent(result)).not.toContain("id: sp-001");
+      expect(getTextContent(result)).toContain("API tokens");
+    });
+
+    it("still serves page 1 against an API without pagination", async () => {
+      mockSearchByPolygon.mockResolvedValueOnce(withCredits({ ...pageOf(1, 50, 130), pagination: undefined }));
+      const result = await callPage({ page: 1 });
+      expect(result.isError).toBeFalsy();
+      expect(getTextContent(result)).toContain("Page 1 of 3 (50 per page; total 130). More pages: yes - next: page=2.");
+    });
+
+    it("refuses a reply that confirms another page than the asked one", async () => {
+      mockSearchByPolygon.mockResolvedValueOnce(withCredits(pageOf(1, 50, 130)));
+      const result = await callPage({ page: 2 });
+      expect(result.isError).toBe(true);
+      expect(getTextContent(result)).toContain("Paging temporarily unavailable");
+    });
+  });
+
+  describe("period line", () => {
+    const datedOf = (dates: string[], total = dates.length): SpatialSearchResponse => ({
+      ...sampleSpatialResponse,
+      features: dates.map((d, i) => ({
+        ...sampleSpatialResponse.features[0]!,
+        properties: { ...sampleSpatialResponse.features[0]!.properties, id: `sp-${String(i + 1).padStart(3, "0")}`, transaction_date: d },
+      })),
+      truncated: total > dates.length,
+      total,
+    });
+    const run = async (args: Record<string, unknown>) =>
+      getTextContent(await client.callTool({ name: "search_by_polygon", arguments: { polygon, ...args } }));
+
+    it("follows the row notes with the period of the rows shown", async () => {
+      mockSearchByPolygon.mockResolvedValueOnce(withCredits(datedOf(["2024-03-03", "2020-01-01"])));
+      const text = await run({});
+      expect(text.startsWith("Found 2 transactions in polygon (showing 2):")).toBe(true);
+      expect(text).toContain("\n\nPeriod: no date filter (all dates); rows shown span 2020-01-01 to 2024-03-03\n---");
+      expect(text.indexOf("Period:")).toBeGreaterThan(text.indexOf("transactionType not set"));
+    });
+
+    it("names the given range", async () => {
+      mockSearchByPolygon.mockResolvedValueOnce(withCredits(datedOf(["2024-03-03"])));
+      expect(await run({ dateFrom: "2024-01-01", dateTo: "2024-06-30" })).toContain("Period: date filter 2024-01-01 to 2024-06-30; rows shown span 2024-03-03 to 2024-03-03");
+    });
+
+    it("treats a date that does not exist as no filter", async () => {
+      mockSearchByPolygon.mockResolvedValueOnce(withCredits(datedOf(["2024-03-03"])));
+      const text = await run({ dateFrom: "2024-00-10", dateTo: "2024-13-45" });
+      expect(text).toContain("Period: no date filter (all dates); rows shown span 2024-03-03 to 2024-03-03");
+      expect(text).not.toContain("date filter 2024-00-10");
+    });
+
+    it("spans the 50 rows displayed, not the whole response, and for a page only that page", async () => {
+      const dates = [...Array.from({ length: 50 }, () => "2024-01-01"), ...Array.from({ length: 10 }, () => "2021-02-02")];
+      mockSearchByPolygon.mockResolvedValueOnce(withCredits(datedOf(dates, 60)));
+      expect(await run({ limit: 100 })).toContain("rows shown span 2024-01-01 to 2024-01-01");
+
+      const pageTwo = datedOf(Array.from({ length: 10 }, () => "2021-02-02"), 60);
+      mockSearchByPolygon.mockResolvedValueOnce(withCredits({ ...pageTwo, pagination: { page: 2, limit: 50, total: 60, pages: 2 } }));
+      expect(await run({ page: 2 })).toContain("rows shown span 2021-02-02 to 2021-02-02");
+    });
+
+    it("adds no period to an empty reply or to a page past the last one", async () => {
+      mockSearchByPolygon.mockResolvedValueOnce(withCredits({ ...sampleSpatialResponse, features: [], total: 0, truncated: false }));
+      const empty = await run({});
+      expect(empty.startsWith("No transactions found in the specified polygon (total: 0).\nFilters used: none\nDefaults applied: transactionType=all, dates=all")).toBe(true);
+      expect(empty).not.toContain("Period:");
+
+      const past = { ...datedOf([], 1), pagination: { page: 4, limit: 50, total: 1, pages: 1 } };
+      mockSearchByPolygon.mockResolvedValueOnce(withCredits(past));
+      expect(await run({ page: 4 })).not.toContain("Period:");
+    });
   });
 
   it("without page passes limit through and adds no paging text", async () => {
@@ -2763,16 +3818,245 @@ describe("search_by_polygon - page", () => {
 
     const text = getTextContent(await client.callTool({ name: "search_by_polygon", arguments: { polygon, limit: 50 } }));
 
-    expect(mockSearchByPolygon).toHaveBeenCalledWith(expect.objectContaining({ limit: 50 }), "test-api-key");
+    expect(mockSearchByPolygon).toHaveBeenCalledWith(expect.objectContaining({ limit: 50, page: undefined }), "test-api-key");
     expect(text).not.toContain("More pages");
   });
 
-  it("states the per-tool page range in the parameter description", async () => {
+  it("states the page range of each mode in the page description of search_transactions", async () => {
     const { tools } = await client.listTools();
-    const pageDesc = (name: string) =>
-      (tools.find((t) => t.name === name)?.inputSchema.properties?.page as { description?: string } | undefined)?.description ?? "";
-    expect(pageDesc("search_by_area")).toContain("1-10");
-    expect(pageDesc("search_by_polygon")).toContain("1-20");
+    const page = tools.find((t) => t.name === "search_transactions")?.inputSchema.properties?.page as { description?: string } | undefined;
+    expect(page?.description).toContain("1-10");
+    expect(page?.description).toContain("1-20");
+  });
+});
+
+// ── Tests: compact rows by default, format="full", response size guard ──
+
+const BASELINE_PATH = new URL("./fixtures/full-format-baseline.json", import.meta.url);
+const FULL_BASELINE = JSON.parse(readFileSync(BASELINE_PATH, "utf8")) as Record<string, string>;
+// UPDATE_FULL_BASELINE=1 rewrites the baseline after an intended change to the full format; review the diff.
+const UPDATE_BASELINE = process.env.UPDATE_FULL_BASELINE === "1";
+// Not 20 000: the shared-deed warning (~104 chars) sits under each of 50 rows, so the worst fixture
+// measures ~28 000 (full format ~65 000); this is a regression budget, not a tight fit.
+const MAX_COMPACT_RESPONSE_CHARS = 30_000;
+
+async function runCase(c: HandlerCase, extra: Record<string, unknown> = {}): Promise<string> {
+  queueCase(c, { getTransactions: mockGetTransactions, getTransactionsSummary: mockGetTransactionsSummary, searchByPolygon: mockSearchByPolygon });
+  return getTextContent(await client.callTool({ name: c.tool, arguments: { ...c.args, ...extra } }));
+}
+
+// A 60 KB mismatch printed whole buries the cause, so report only where the two texts part ways.
+function firstDifference(actual: string, expected: string): string | null {
+  if (actual === expected) return null;
+  let i = 0;
+  while (i < actual.length && i < expected.length && actual[i] === expected[i]) i++;
+  const around = (t: string) => JSON.stringify(t.slice(Math.max(0, i - 40), i + 80));
+  return `differs at char ${i} (lengths ${actual.length} vs ${expected.length}): actual ${around(actual)} expected ${around(expected)}`;
+}
+
+describe("format parameter on the search tools", () => {
+  const regenerated: Record<string, string> = {};
+
+  afterAll(() => {
+    if (UPDATE_BASELINE) writeFileSync(BASELINE_PATH, JSON.stringify({ ...FULL_BASELINE, ...regenerated }, null, 2) + "\n");
+  });
+
+  it.each(BASELINE_CASES)("$name: format=full is byte-identical to the frozen full reply", async (c) => {
+    const text = await runCase(c, { format: "full" });
+    if (UPDATE_BASELINE) regenerated[c.name] = text;
+    else expect(firstDifference(text, FULL_BASELINE[c.name] ?? "")).toBeNull();
+  });
+
+  it.each(["search_transactions", "search_by_area", "search_by_polygon"] as const)("%s defaults to compact rows, same as format=compact", async (tool) => {
+    const c = BASELINE_CASES.find((x) => x.tool === tool && x.summary !== "fail")!;
+    const omitted = await runCase(c);
+    const explicit = await runCase(c, { format: "compact" });
+
+    expect(omitted).toBe(explicit);
+    expect(omitted).toContain('Compact rows ([…] = computed or approximated value). format="full" adds plan designation, building, deed and hazard details.');
+    expect(omitted).toMatch(/^1\. \d{4}-\d{2}-\d{2} \| /m);
+    expect(omitted).toContain("id: 5c0ffee0-");
+    expect(omitted).not.toContain("Plan designation");
+    expect(omitted).not.toContain("county:");
+    expect(omitted).not.toContain("Ownership:");
+  });
+
+  describe("timestamp dates from the API", () => {
+    const stamped = {
+      ...sampleTransactionsResponse,
+      data: [{ ...sampleTransaction, transaction_date: "2026-08-12T00:00:00.000Z" }],
+    };
+
+    for (const [name, args] of [
+      ["search_transactions", {}],
+      ["search_by_area", { latitude: 52.23, longitude: 21.01, radiusKm: 2 }],
+    ] as const) {
+      it(`${name} compact row prints YYYY-MM-DD`, async () => {
+        mockGetTransactions.mockResolvedValueOnce(withCredits(stamped));
+        mockGetTransactionsSummary.mockResolvedValueOnce(withCredits(sampleSummary));
+        const text = getTextContent(await client.callTool({ name, arguments: { ...args } }));
+        expect(text).toContain("1. 2026-08-12 | ");
+        expect(text).not.toContain("T00:00");
+      });
+
+      it(`${name} format="full" prints YYYY-MM-DD like compact`, async () => {
+        mockGetTransactions.mockResolvedValueOnce(withCredits(stamped));
+        mockGetTransactionsSummary.mockResolvedValueOnce(withCredits(sampleSummary));
+        const text = getTextContent(await client.callTool({ name, arguments: { ...args, format: "full" } }));
+        expect(text).toContain("Date: 2026-08-12 | ");
+        expect(text).not.toContain("T00:00");
+      });
+    }
+  });
+
+  it("keeps the legend out of the full format and out of an empty reply", async () => {
+    mockGetTransactions.mockResolvedValueOnce(withCredits(sampleTransactionsResponse));
+    mockGetTransactionsSummary.mockResolvedValueOnce(withCredits(sampleSummary));
+    const full = getTextContent(await client.callTool({ name: "search_transactions", arguments: { format: "full" } }));
+    expect(full).not.toContain("Compact rows");
+
+    mockGetTransactions.mockResolvedValueOnce(withCredits({ data: [], pagination: { page: 1, limit: 10, total: 0, pages: 0 } }));
+    mockGetTransactionsSummary.mockResolvedValueOnce(withCredits({ ...sampleSummary, total: 0 }));
+    const empty = getTextContent(await client.callTool({ name: "search_transactions", arguments: {} }));
+    expect(empty).toContain("No transactions found");
+    expect(empty).not.toContain("Compact rows");
+  });
+
+  it("carries the reply-level notes in both formats and keeps them out of the rows", async () => {
+    const shareRow = { ...sampleTransaction, id: "tx-share", share_basis: "fraction" as const };
+    const rows: TransactionsResponse = { data: [shareRow, { ...sampleTransaction, id: "tx-2" }], pagination: { page: 1, limit: 10, total: 2, pages: 1 } };
+    const shareNote = "1 of the rows shown are fractional ownership shares";
+    const typeNote = "transactionType not set: results may include non-market deeds";
+    for (const format of ["compact", "full"] as const) {
+      mockGetTransactions.mockResolvedValueOnce(withCredits(rows));
+      mockGetTransactionsSummary.mockResolvedValueOnce(withCredits(sampleSummary));
+      const text = getTextContent(await client.callTool({ name: "search_transactions", arguments: { location: "Mokotów", sort: "price", format } }));
+      expect(text, format).toContain(shareNote);
+      expect(text, format).toContain(typeNote);
+      expect(text.startsWith("Found "), format).toBe(true);
+    }
+
+    mockGetTransactions.mockResolvedValueOnce(withCredits(rows));
+    mockGetTransactionsSummary.mockResolvedValueOnce(withCredits(sampleSummary));
+    const compact = getTextContent(await client.callTool({ name: "search_transactions", arguments: { location: "Mokotów", sort: "price" } }));
+    // Notes follow the whole list, so the legend still closes the rows and no row line carries a note.
+    expect(compact.indexOf("Compact rows (")).toBeGreaterThan(0);
+    expect(compact.indexOf("Compact rows (")).toBeLessThan(compact.indexOf(shareNote));
+    expect(compact.indexOf("Compact rows (")).toBeLessThan(compact.indexOf(typeNote));
+    expect(compact.split("\n").filter((l) => /^\d+\. /.test(l)).some((l) => l.includes("transactionType") || l.includes("fractional ownership shares"))).toBe(false);
+  });
+
+  it("carries the undated-rows note in both formats, after the rows and the legend, and on an empty page", async () => {
+    const note = "Note: 4027 more transactions match the other filters but have no recorded date, so the date filter excludes them.";
+    const c = BASELINE_CASES.find((x) => x.undatedExcluded != null)!;
+    const compact = await runCase(c);
+    const full = await runCase(c, { format: "full" });
+    expect(compact.split(note)).toHaveLength(2);
+    expect(full.split(note)).toHaveLength(2);
+    expect(compact.indexOf("Compact rows (")).toBeLessThan(compact.indexOf(note));
+    expect(compact.indexOf(note)).toBeLessThan(compact.indexOf("transactionType not set"));
+    expect(full.indexOf(note)).toBeLessThan(full.indexOf("transactionType not set"));
+    for (const text of [compact, full]) {
+      expect(text.split("\n").filter((l) => /^\d+\. /.test(l)).some((l) => l.includes("no recorded date"))).toBe(false);
+    }
+
+    const emptyRows: TransactionsResponse = {
+      data: [],
+      pagination: { page: 1, limit: 10, total: 0, pages: 0 },
+      undated_excluded: { count: 12, capped: false },
+    };
+    const empty = async (extra: Record<string, unknown>) => {
+      mockGetTransactions.mockResolvedValueOnce(withCredits(emptyRows));
+      mockGetTransactionsSummary.mockResolvedValueOnce(withCredits({ ...sampleSummary, total: 0 }));
+      return getTextContent(await client.callTool({ name: "search_transactions", arguments: { location: "Mokotów", dateFrom: "2020-01-01", ...extra } }));
+    };
+    const emptyCompact = await empty({});
+    expect(emptyCompact).toMatch(/^No transactions found/);
+    expect(emptyCompact).toContain("Note: 12 more transactions match the other filters but have no recorded date");
+    expect(emptyCompact).not.toContain("Compact rows");
+    expect(await empty({ format: "full" })).toBe(emptyCompact);
+  });
+
+  it("does not echo format as a filter in an empty reply", async () => {
+    const emptyRows: TransactionsResponse = { data: [], pagination: { page: 1, limit: 10, total: 0, pages: 0 } };
+    const emptySummary = { ...sampleSummary, total: 0 };
+    const empty = async (extra: Record<string, unknown>) => {
+      mockGetTransactions.mockResolvedValueOnce(withCredits(emptyRows));
+      mockGetTransactionsSummary.mockResolvedValueOnce(withCredits(emptySummary));
+      return getTextContent(await client.callTool({ name: "search_transactions", arguments: { location: "Mokotów", ...extra } }));
+    };
+    const plain = await empty({});
+    expect(plain).toContain("Filters used: location=Mokotów");
+    expect(await empty({ format: "full" })).toBe(plain);
+    expect(await empty({ format: "compact" })).toBe(plain);
+
+    mockSearchByPolygon.mockResolvedValueOnce(withCredits({ ...sampleSpatialResponse, features: [], total: 0 }));
+    const polygonText = getTextContent(await client.callTool({
+      name: "search_by_polygon",
+      arguments: { polygon: SQUARE_POLYGON, propertyType: "unit", format: "full" },
+    }));
+    expect(polygonText).toContain("Filters used: propertyType=unit");
+    expect(polygonText).not.toContain("format=");
+  });
+
+  it("lets summaryOnly win: format changes nothing and no rows or legend appear", async () => {
+    const summaryReply = { data: { ...sampleSummary, median_window: { from: "2024-10-26", to: "2026-10-26", n: 845, months: 24 } }, creditInfo };
+    mockGetTransactionsSummary.mockResolvedValueOnce(summaryReply);
+    const plain = getTextContent(await client.callTool({ name: "search_transactions", arguments: { location: "Mokotów", summaryOnly: true } }));
+    mockGetTransactionsSummary.mockResolvedValueOnce(summaryReply);
+    const withFormat = getTextContent(await client.callTool({ name: "search_transactions", arguments: { location: "Mokotów", summaryOnly: true, format: "full" } }));
+
+    expect(withFormat).toBe(plain);
+    expect(plain).not.toContain("Compact rows");
+    expect(plain).not.toMatch(/^1\. /m);
+    expect(mockGetTransactions).not.toHaveBeenCalled();
+  });
+
+  it("offers exactly compact and full on the search tools and rejects anything else", async () => {
+    const { tools } = await client.listTools();
+    for (const name of ["search_transactions"]) {
+      const format = tools.find((t) => t.name === name)?.inputSchema.properties?.format as { enum?: string[] } | undefined;
+      expect(format?.enum, `${name} format values`).toEqual(["compact", "full"]);
+    }
+    const result = await client.callTool({ name: "search_transactions", arguments: { format: "wide" } });
+    expect(result.isError).toBe(true);
+    expect(getTextContent(result)).toContain("format");
+    expect(mockGetTransactions).not.toHaveBeenCalled();
+  });
+});
+
+describe("compact response size guard", () => {
+  // Regression budget on worst-case fixtures: 50 rows with every marker, flag and warning, low-balance footer.
+  it.each(sizeGuardCases())("$name stays within the compact size budget", async (c) => {
+    const text = await runCase(c);
+    const rows = text.match(/^\d+\. /gm)?.length ?? 0;
+    expect(rows, `${c.name}: the fixture must display 50 rows to measure the worst case`).toBe(50);
+    if (text.length > MAX_COMPACT_RESPONSE_CHARS) {
+      const fullLength = (await runCase(c, { format: "full" })).length;
+      expect.fail(`${c.name}: compact reply is ${text.length} chars, over the ${MAX_COMPACT_RESPONSE_CHARS} budget (it already allows the ~104-char shared-deed warning under each of 50 rows; format="full" for comparison: ${fullLength} chars)`);
+    }
+  });
+  // Compact lengths of the same fixtures before the shared-values header, short coordinates, merged
+  // tips and shorter footer/notes. Frozen: the reduction must hold in total and not regress per case.
+  const PRE_DIET_COMPACT_CHARS: Record<string, number> = {
+    "search_transactions limit=50 provenance": 22820, "search_transactions limit=50 fractional": 24378, "search_transactions limit=50 shared-deeds": 28128,
+    "search_by_area limit=50 provenance": 22909, "search_by_area limit=50 fractional": 24467, "search_by_area limit=50 shared-deeds": 28217,
+    "search_by_area page=2 provenance": 23064, "search_by_area page=2 fractional": 24716, "search_by_area page=2 shared-deeds": 28164,
+    "search_by_polygon limit=100 provenance": 22161, "search_by_polygon limit=100 fractional": 23719, "search_by_polygon limit=100 shared-deeds": 22319,
+    "search_by_polygon page=2 provenance": 22226, "search_by_polygon page=2 fractional": 23878, "search_by_polygon page=2 shared-deeds": 22382,
+  };
+  it("the 50-row fixtures are at least 15% shorter in total than before the diet (each case at least 12%)", async () => {
+    let before = 0;
+    let after = 0;
+    for (const c of sizeGuardCases()) {
+      const base = PRE_DIET_COMPACT_CHARS[c.name];
+      expect(base, `${c.name}: no pre-diet length recorded`).toBeDefined();
+      const len = (await runCase(c)).length;
+      expect(len, `${c.name}: ${len} vs ${base}`).toBeLessThanOrEqual(Math.floor(base! * 0.88));
+      before += base!;
+      after += len;
+    }
+    expect(after).toBeLessThanOrEqual(Math.floor(before * 0.85));
   });
 });
 
@@ -2801,18 +4085,22 @@ describe("optional tools (flag on)", () => {
     else process.env.CENOGRAM_EXPERIMENTAL_TOOLS = prevFlag;
   });
 
-  it("registers all 36 tools including the 6 optional tools", async () => {
+  it("lists 22 tools including the 7 optional ones; the retired catalogs and parcel layers are hidden, not gone", async () => {
     const { tools } = await client.listTools();
-    expect(tools).toHaveLength(36);
+    expect(tools).toHaveLength(22);
     const names = tools.map((t) => t.name);
     expect(names).toEqual(expect.arrayContaining([
       "get_rental_yield",
-      "list_rental_yield_locations",
       "get_price_spread",
-      "list_price_spread_locations",
+      "get_offer_market",
       "get_flood_risk",
-      "list_flood_risk_locations",
+      "list_coverage",
+      "list_developer_investments",
+      "get_area_report",
     ]));
+    for (const retired of ["list_rental_yield_locations", "list_price_spread_locations", "list_flood_risk_locations", "get_parcel_mpzp", "get_parcel_land_class"]) {
+      expect(names, `${retired} should be out of tools/list`).not.toContain(retired);
+    }
   });
 
   it("instructions surface the rental-yield workflow when the tools are registered (cross-check)", () => {
@@ -2820,6 +4108,7 @@ describe("optional tools (flag on)", () => {
     const instructions = client.getInstructions() ?? "";
     expect(instructions).toContain("Rental yield:");
     expect(instructions).toContain("Price spread:");
+    expect(instructions).toContain("get_area_report ≤50 km²");
   });
 
 describe("get_rental_yield", () => {
@@ -2830,12 +4119,12 @@ describe("get_rental_yield", () => {
     segment: { market_type: "secondary", property_type: "apartment", area_bucket: null },
     result: { gross_yield_pct: 5.5, calculation_method: "ratio_of_market_medians", matched_observations: false },
     inputs: {
-      rent: { median_monthly_asking_per_m2: 75.49, annualized_per_m2: 905.88, sample_n: 7468, snapshot_date: "2025-11-20" },
-      transaction: { median_price_per_m2: 16472, sample_n: 13263, window: { from: "2024-11-20", to: "2025-11-23" } },
+      rent: { median_monthly_asking_per_m2: 75.45, annualized_per_m2: 905.4, sample_n: 7000, snapshot_date: "2025-11-20" },
+      transaction: { median_price_per_m2: 16400, sample_n: 13000, window: { from: "2024-11-20", to: "2025-11-23" } },
     },
     distribution: {
-      asking_rent_monthly_per_m2: { p10: 50, p25: 62, p50: 75.49, p75: 90, p90: 110 },
-      transaction_price_per_m2: { p10: 12000, p25: 14000, p50: 16472, p75: 19000, p90: 22000 },
+      asking_rent_monthly_per_m2: { p10: 50, p25: 62, p50: 75.45, p75: 90, p90: 110 },
+      transaction_price_per_m2: { p10: 12000, p25: 14000, p50: 16400, p75: 19000, p90: 22000 },
     },
     assumptions: { vacancy_included: false, tax_included: false, maintenance_included: false, transaction_costs_included: false },
     quality: { coverage: "full", confidence: "high", as_of: "2025-11-23", stale: false, notes: ["indicative gross yield, excludes vacancy and tax"] },
@@ -2859,7 +4148,7 @@ describe("get_rental_yield", () => {
     expect(mockGetRentalYield).toHaveBeenCalledWith({ location: "Warszawa", teryt: undefined, areaBucket: undefined }, expect.any(String));
   });
 
-  it("no_rental_data coverage → tip points at list_rental_yield_locations, REST-URL note hidden", async () => {
+  it("no_rental_data coverage → tip points at list_coverage(rental_yield), REST-URL note hidden", async () => {
     const noData = {
       ...sampleYield,
       result: { ...sampleYield.result, gross_yield_pct: null },
@@ -2869,9 +4158,34 @@ describe("get_rental_yield", () => {
     mockGetRentalYield.mockResolvedValueOnce(withCredits(noData));
     const result = await client.callTool({ name: "get_rental_yield", arguments: { teryt: "0215" } });
     const text = getTextContent(result);
-    expect(text).toContain("list_rental_yield_locations");
+    expect(text).toContain('list_coverage(metric="rental_yield")');
     // REST path note suppressed in MCP output (LLM gets a tool name, not a URL)
     expect(text).not.toContain("/api/v1/rental-yield/locations");
+  });
+
+  it("a gmina answered for its county says so in the heading", async () => {
+    mockGetRentalYield.mockResolvedValueOnce(withCredits({
+      ...sampleYield,
+      location: { name: "ełcki", country_code: "PL", location_type: "county", teryt: "2805" },
+      quality: { ...sampleYield.quality, notes: ["Ełk is a gmina (280501, 280502); this measure is county-level, answered for county 2805 (ełcki)"] },
+    }));
+    const result = await client.callTool({ name: "get_rental_yield", arguments: { location: "Ełk" } });
+    expect(getTextContent(result).split("\n")[0]).toBe("Gross rental yield — ełcki (county 2805; Ełk is a gmina, answered at county level)");
+  });
+
+  it.each([
+    ["quality", { ...sampleYield, quality: undefined }],
+    ["location.name", { ...sampleYield, location: { ...sampleYield.location, name: undefined } }],
+    ["inputs.rent", { ...sampleYield, inputs: {} }],
+    ["quality.notes", { ...sampleYield, quality: { ...sampleYield.quality, notes: undefined } }],
+  ])("an upstream body without %s reaches the caller as one readable error", async (field, body) => {
+    mockGetRentalYield.mockResolvedValueOnce(withCredits(body));
+    const result = await client.callTool({ name: "get_rental_yield", arguments: { location: "Warszawa" } });
+    expect(result.isError).toBe(true);
+    const text = getTextContent(result);
+    expect(text).toContain(`Unexpected response from the Cenogram API (missing ${field}). Try again shortly.`);
+    expect(text).not.toContain("Cannot read properties");
+    expect(text).not.toContain("undefined");
   });
 });
 
@@ -2919,12 +4233,12 @@ describe("get_price_spread", () => {
     segment: { market_type: "all", property_type: "apartment", area_bucket: null },
     result: { spread_pct: 8.41, calculation_method: "relative_difference_of_market_medians", matched_observations: false },
     inputs: {
-      asking: { median_price_per_m2: 16585, sample_n: 200, snapshot_date: "2026-06-01" },
-      transaction: { median_price_per_m2: 15298, sample_n: 500, window: { from: "2025-06-01", to: "2026-06-01" } },
+      asking: { median_price_per_m2: 16500, sample_n: 200, snapshot_date: "2026-06-01" },
+      transaction: { median_price_per_m2: 15220, sample_n: 500, window: { from: "2025-06-01", to: "2026-06-01" } },
     },
     distribution: {
-      asking_sale_per_m2: { p10: 12000, p25: 14500, p50: 16585, p75: 19000, p90: 23000 },
-      transaction_price_per_m2: { p10: 11000, p25: 13200, p50: 15298, p75: 18000, p90: 21000 },
+      asking_sale_per_m2: { p10: 12000, p25: 14500, p50: 16500, p75: 19000, p90: 23000 },
+      transaction_price_per_m2: { p10: 11000, p25: 13200, p50: 15220, p75: 18000, p90: 21000 },
     },
     quality: { coverage: "full", confidence: "high", as_of: "2026-06-01", stale: false, notes: ["spread = how far the median asking price exceeds the median transaction price (may be negative)"] },
   };
@@ -2955,7 +4269,7 @@ describe("get_price_spread", () => {
     expect(text).toContain("below transaction");
   });
 
-  it("no_asking_data coverage → tip points at list_price_spread_locations, REST-URL note hidden", async () => {
+  it("no_asking_data coverage → tip points at list_coverage(price_spread), REST-URL note hidden", async () => {
     const noData = {
       ...sampleSpread,
       result: { ...sampleSpread.result, spread_pct: null },
@@ -2965,9 +4279,158 @@ describe("get_price_spread", () => {
     mockGetPriceSpread.mockResolvedValueOnce(withCredits(noData));
     const result = await client.callTool({ name: "get_price_spread", arguments: { teryt: "0215" } });
     const text = getTextContent(result);
-    expect(text).toContain("list_price_spread_locations");
+    expect(text).toContain('list_coverage(metric="price_spread")');
     // REST path note suppressed in MCP output (LLM gets a tool name, not a URL)
     expect(text).not.toContain("/api/v1/price-spread/locations");
+  });
+
+  it("a gmina answered for its county says so in the heading", async () => {
+    mockGetPriceSpread.mockResolvedValueOnce(withCredits({
+      ...sampleSpread,
+      location: { name: "ełcki", country_code: "PL", location_type: "county", teryt: "2805" },
+      quality: { ...sampleSpread.quality, notes: ["Ełk is a gmina (280501, 280502); this measure is county-level, answered for county 2805 (ełcki)"] },
+    }));
+    const result = await client.callTool({ name: "get_price_spread", arguments: { location: "Ełk" } });
+    expect(getTextContent(result).split("\n")[0]).toBe("Asking-vs-transaction price spread — ełcki (county 2805; Ełk is a gmina, answered at county level)");
+  });
+
+  it.each([
+    ["quality", { ...sampleSpread, quality: undefined }],
+    ["location.name", { ...sampleSpread, location: { ...sampleSpread.location, name: undefined } }],
+    ["inputs.asking", { ...sampleSpread, inputs: {} }],
+    ["quality.notes", { ...sampleSpread, quality: { ...sampleSpread.quality, notes: undefined } }],
+  ])("an upstream body without %s reaches the caller as one readable error", async (field, body) => {
+    mockGetPriceSpread.mockResolvedValueOnce(withCredits(body));
+    const result = await client.callTool({ name: "get_price_spread", arguments: { location: "Warszawa" } });
+    expect(result.isError).toBe(true);
+    const text = getTextContent(result);
+    expect(text).toContain(`Unexpected response from the Cenogram API (missing ${field}). Try again shortly.`);
+    expect(text).not.toContain("Cannot read properties");
+    expect(text).not.toContain("undefined");
+  });
+
+  it("a suppressed gmina answer with null figures still renders", async () => {
+    mockGetPriceSpread.mockResolvedValueOnce(withCredits({
+      ...sampleSpread,
+      location: { name: "ełcki", country_code: "PL", location_type: "county", teryt: "2805" },
+      result: { ...sampleSpread.result, spread_pct: null },
+      inputs: { asking: { median_price_per_m2: null, sample_n: null, snapshot_date: null }, transaction: { median_price_per_m2: null, sample_n: null, window: { from: null, to: null } } },
+      quality: { ...sampleSpread.quality, coverage: "suppressed", confidence: "low", notes: ["Ełk is a gmina (280501); this measure is county-level, answered for county 2805 (ełcki)"] },
+    }));
+    const result = await client.callTool({ name: "get_price_spread", arguments: { location: "Ełk" } });
+    expect(result.isError).not.toBe(true);
+    const text = getTextContent(result);
+    expect(text).toContain("Spread: N/A (coverage: suppressed)");
+    expect(text).toContain("Ełk is a gmina, answered at county level");
+  });
+});
+
+describe("get_price_spread / get_rental_yield by area", () => {
+  const polygon = { type: "Polygon", coordinates: [[[21.0, 52.2], [21.01, 52.2], [21.01, 52.21], [21.0, 52.2]]] };
+  const area = { country_code: "PL", location_type: "area", area_km2: 0.42, centroid: { latitude: 52.205, longitude: 21.006 } };
+  const tx = { median_ppsqm: 15000, sample_n: 40, basis: "deeds_asof12", window_start: "2025-07-01", window_end: "2026-06-30", dense_month: null, stale: false };
+  const ladder = { p10: 11000, p25: 13000, p50: 15000, p75: 17000, p90: 19000 };
+  const quality = { coverage: "full", confidence: "high", as_of: "2026-06-30", stale: false, suppressed_reason: null, notes: ["offers are counted inside the drawn area"] };
+  const spreadArea = {
+    location: area,
+    segment: { market_type: "secondary", property_type: "apartment", area_bucket: "35-45" },
+    result: { spread_pct: 7.5 },
+    inputs: { offers: { median_ppsqm: 16125, sample_n: 30, basis: "listings_created_in_window", window_start: "2025-07-01", window_end: "2026-06-30" }, transactions: tx },
+    distribution: { asking_sale_per_m2: ladder, transaction_price_per_m2: ladder },
+    quality,
+  };
+  const yieldArea = {
+    location: area,
+    segment: { market_type: "secondary", property_type: "apartment", area_bucket: "all" },
+    result: { gross_yield_pct: 5.2 },
+    inputs: { rent: { median_ppsqm_monthly: 65, sample_n: 25, basis: "active_listings_today", as_of: "2026-11-12" }, transactions: tx },
+    distribution: { asking_rent_monthly_per_m2: { p10: null, p25: null, p50: null, p75: null, p90: null }, transaction_price_per_m2: ladder },
+    quality,
+  };
+
+  it("routes a polygon to the area call, not the by-code GET, and echoes the assumptions", async () => {
+    mockGetPriceSpreadSpatial.mockResolvedValueOnce(withCredits(spreadArea));
+    const result = await client.callTool({ name: "get_price_spread", arguments: { polygon, areaBucket: "35-45" } });
+    const text = getTextContent(result);
+    expect(mockGetPriceSpread).not.toHaveBeenCalled();
+    expect(mockGetPriceSpreadSpatial).toHaveBeenCalledWith(
+      { polygon, latitude: undefined, longitude: undefined, radiusKm: undefined, areaBucket: "35-45" },
+      expect.any(String),
+    );
+    expect(text).toContain("Area: 0.42 km²");
+    expect(text).toContain("secondary-market apartments, 35-45 m²");
+    expect(text).toContain("+7.5%");
+    expect(text).toContain("2025-07-01 to 2026-06-30");
+    expect(text).toContain("at least 10 offers and 10 transactions");
+  });
+
+  it("routes a circle to the area yield call", async () => {
+    mockGetRentalYieldSpatial.mockResolvedValueOnce(withCredits(yieldArea));
+    const result = await client.callTool({ name: "get_rental_yield", arguments: { latitude: 52.2, longitude: 21.0, radiusKm: 0.5 } });
+    const text = getTextContent(result);
+    expect(mockGetRentalYield).not.toHaveBeenCalled();
+    expect(text).toContain("Gross yield: 5.2% per year");
+    expect(text).toContain("active on 2026-11-12");
+  });
+
+  it("says why a suppressed result was refunded", async () => {
+    mockGetPriceSpreadSpatial.mockResolvedValueOnce(withCredits({
+      ...spreadArea, result: { spread_pct: null }, quality: { ...quality, coverage: "low_sample", suppressed_reason: "low_sample" },
+    }));
+    const text = getTextContent(await client.callTool({ name: "get_price_spread", arguments: { polygon } }));
+    expect(text).toContain("Spread: N/A");
+    expect(text).toContain("credits refunded");
+  });
+
+  it.each([
+    [{ polygon, location: "Warszawa" }, "cannot be combined with location"],
+    [{ polygon, latitude: 52.2 }, "not both"],
+    [{ latitude: 52.2, longitude: 21.0 }, "latitude, longitude and radiusKm together"],
+    [{ polygon, areaBucket: "30-40" }, "0-35, 35-45"],
+    [{ polygon, marketType: "primary" }, "secondary market only"],
+    [{ location: "Warszawa", areaBucket: "35-45" }, "applies to an area only"],
+  ])("pre-flight refuses %j before any paid call", async (args, needle) => {
+    const result = await client.callTool({ name: "get_price_spread", arguments: args });
+    expect(result.isError).toBe(true);
+    expect(getTextContent(result)).toContain(needle);
+    expect(mockGetPriceSpreadSpatial).not.toHaveBeenCalled();
+    expect(mockGetPriceSpread).not.toHaveBeenCalled();
+  });
+
+  it("accepts marketType=secondary with an area", async () => {
+    mockGetPriceSpreadSpatial.mockResolvedValueOnce(withCredits(spreadArea));
+    const result = await client.callTool({ name: "get_price_spread", arguments: { polygon, marketType: "secondary" } });
+    expect(result.isError).toBeFalsy();
+  });
+
+  it("a by-code band with location still goes to the GET route", async () => {
+    mockGetRentalYield.mockRejectedValueOnce(new Error("stop"));
+    await client.callTool({ name: "get_rental_yield", arguments: { location: "Warszawa", areaBucket: "30-40" } });
+    expect(mockGetRentalYield).toHaveBeenCalledWith({ location: "Warszawa", teryt: undefined, areaBucket: "30-40" }, expect.any(String));
+    expect(mockGetRentalYieldSpatial).not.toHaveBeenCalled();
+  });
+
+  it("feature-off 503 becomes a fixed isError sentence", async () => {
+    mockGetRentalYieldSpatial.mockRejectedValueOnce(new ApiHttpError("Service Unavailable", { status: 503, authMode: "api_key", mode: "spatial-disabled" }));
+    const result = await client.callTool({ name: "get_rental_yield", arguments: { polygon } });
+    expect(result.isError).toBe(true);
+    const text = getTextContent(result);
+    expect(text).toContain("Area lookups for this tool are not available right now");
+    expect(text).not.toContain("-disabled");
+  });
+
+  it("504 advises a smaller area", async () => {
+    mockGetPriceSpreadSpatial.mockRejectedValueOnce(new ApiHttpError("Gateway Timeout", { status: 504, authMode: "api_key" }));
+    const result = await client.callTool({ name: "get_price_spread", arguments: { polygon } });
+    expect(result.isError).toBe(true);
+    expect(getTextContent(result)).toContain("smaller area");
+  });
+
+  it("429 keeps the retry advice", async () => {
+    mockGetPriceSpreadSpatial.mockRejectedValueOnce(new ApiHttpError("Too many requests - this is a rate limit, not an exhausted allowance. Retry in 5 s.", { status: 429, authMode: "api_key", retryAfterSeconds: 5 }));
+    const result = await client.callTool({ name: "get_price_spread", arguments: { polygon } });
+    expect(result.isError).toBe(true);
+    expect(getTextContent(result)).toContain("Retry in");
   });
 });
 
@@ -3007,6 +4470,272 @@ describe("list_price_spread_locations", () => {
   });
 });
 
+describe("list_coverage", () => {
+  const row = { location: "Gdańsk", county_code: "2261", voivodeship: "Pomorskie", type: "city", confidence: "high" };
+  const metrics = [
+    { metric: "rental_yield", mock: mockGetRentalYieldLocations, sample: "rent_sample_n", title: "Rental-yield coverage", empty: "No rental-yield-covered locations match", note: "n = rent offers", follow: "get_rental_yield" },
+    { metric: "price_spread", mock: mockGetPriceSpreadLocations, sample: "asking_sample_n", title: "Price-spread coverage", empty: "No price-spread-covered locations match", note: "n = sale offers", follow: "get_price_spread" },
+    { metric: "flood_risk", mock: mockGetFloodRiskLocations, sample: "assessed_sample_n", title: "Flood-risk coverage", empty: "No flood-risk-covered locations match", note: "n = transactions with a completed flood assessment", follow: "get_flood_risk" },
+  ] as const;
+  const catalog = (sample: string) => ({ data: [{ ...row, [sample]: 1234 }], meta: { total: 1, snapshot_date: "2026-06-02" } });
+
+  it.each(metrics)("$metric: calls only its own route, names the sample kind and keeps the rows", async ({ metric, mock, sample, title, note, follow }) => {
+    mock.mockResolvedValueOnce(withCredits(catalog(sample)));
+    const result = await client.callTool({ name: "list_coverage", arguments: { metric } });
+    const text = getTextContent(result);
+    expect(text.split("\n")[0]).toContain(title);
+    expect(text).toContain(note);
+    expect(text).toContain(`Pass a location or teryt to ${follow}.`);
+    expect(text).toContain("Gdańsk (teryt 2261, Pomorskie, city) — n=1234, high confidence");
+    expect(mock).toHaveBeenCalledTimes(1);
+    expect(mock).toHaveBeenCalledWith({ search: undefined }, expect.any(String));
+    for (const other of metrics.filter((m) => m.metric !== metric)) expect(other.mock).not.toHaveBeenCalled();
+  });
+
+  it.each(metrics)("$metric: passes search through to the route", async ({ metric, mock, sample }) => {
+    mock.mockResolvedValueOnce(withCredits(catalog(sample)));
+    await client.callTool({ name: "list_coverage", arguments: { metric, search: "gda" } });
+    expect(mock).toHaveBeenCalledWith({ search: "gda" }, expect.any(String));
+  });
+
+  it.each(metrics)("$metric: an empty catalog keeps the metric's no-match message", async ({ metric, mock, empty }) => {
+    mock.mockResolvedValueOnce(withCredits({ data: [], meta: { total: 0, snapshot_date: null } }));
+    const result = await client.callTool({ name: "list_coverage", arguments: { metric, search: "zzz" } });
+    expect(getTextContent(result)).toContain(empty);
+  });
+
+  it.each(metrics)("$metric: an empty catalog echoes the search and metric after the unchanged opening", async ({ metric, mock, empty }) => {
+    mock.mockResolvedValueOnce(withCredits({ data: [], meta: { total: 0, snapshot_date: null } }));
+    const withSearch = getTextContent(await client.callTool({ name: "list_coverage", arguments: { metric, search: "zzz" } }));
+    expect(withSearch.startsWith(empty)).toBe(true);
+    expect(withSearch).toContain(`.\nSearch: "zzz" (metric: ${metric})`);
+
+    mock.mockResolvedValueOnce(withCredits({ data: [], meta: { total: 0, snapshot_date: null } }));
+    const noSearch = getTextContent(await client.callTool({ name: "list_coverage", arguments: { metric } }));
+    expect(noSearch).toContain(`\nSearch: none (full catalog) (metric: ${metric})`);
+  });
+
+  it.each(metrics)("$metric: a non-empty catalog carries no search echo", async ({ metric, mock, sample }) => {
+    mock.mockResolvedValueOnce(withCredits(catalog(sample)));
+    const text = getTextContent(await client.callTool({ name: "list_coverage", arguments: { metric, search: "gda" } }));
+    expect(text).not.toContain("Search:");
+  });
+
+  it("echoes the search on a retired empty catalog name, without a metric", async () => {
+    mockGetFloodRiskLocations.mockResolvedValueOnce(withCredits({ data: [], meta: { total: 0, snapshot_date: null } }));
+    const withSearch = getTextContent(await client.callTool({ name: "list_flood_risk_locations", arguments: { search: "zzz" } }));
+    expect(withSearch).toMatch(/^No flood-risk-covered locations match\.\nSearch: "zzz"\n?/);
+    expect(withSearch).not.toContain("metric:");
+
+    mockGetFloodRiskLocations.mockResolvedValueOnce(withCredits({ data: [], meta: { total: 0, snapshot_date: null } }));
+    const noSearch = getTextContent(await client.callTool({ name: "list_flood_risk_locations", arguments: {} }));
+    expect(noSearch).toContain("\nSearch: none (full catalog)");
+  });
+
+  it("rejects a short search, an unknown metric and a missing metric before any API call", async () => {
+    for (const args of [{ metric: "flood_risk", search: "g" }, { metric: "rent" }, {}]) {
+      const result = await client.callTool({ name: "list_coverage", arguments: args });
+      expect(result.isError, JSON.stringify(args)).toBe(true);
+    }
+    for (const { mock } of metrics) expect(mock).not.toHaveBeenCalled();
+  });
+
+  it("leaves the retired catalog names callable with their own format (no sample note)", async () => {
+    mockGetPriceSpreadLocations.mockResolvedValueOnce(withCredits(catalog("asking_sample_n")));
+    const result = await client.callTool({ name: "list_price_spread_locations", arguments: {} });
+    const text = getTextContent(result);
+    expect(text).toContain("Price-spread coverage — 1 location");
+    expect(text).not.toContain("n = sale offers");
+  });
+});
+
+describe("list_developer_investments", () => {
+  const sampleInvestments: DeveloperInvestmentsResponse = {
+    locked: false,
+    query: {
+      teryt: null, location: "Kraków", resolved_teryt: "1261", street: null, lat: null, lng: null, radius_km: null,
+      investment_id: null, limit: 20, note: null,
+    },
+    summary: {
+      n_investments: 3, n_unnamed_investments: 0, n_units: 90, units_by_kind: { flat: 90, house: 0, unknown: 0 },
+      pm2_median: 15100, pm2_median_n_addresses: 10, pm2_min: 12000, pm2_max: 19000, price_min: 300000, price_max: 1200000,
+      area_mix: { buckets: { "<40": 10, "40-60": 50, "60-80": 30, ">80": 0 }, n_units_with_area: 90 },
+    },
+    summary_unavailable_reason: null,
+    unnamed_investments: 0,
+    data: [{
+      investment_id: 41, name: "Osiedle Zielone", brand: null, companies: [], locality: "Kraków", street: "Złota",
+      centroid: [19.94512, 50.06143], distance_m: null, addresses_in_area: 1, addresses_total: 1,
+      first_seen: "2025-03-01", last_seen: "2026-10-30", n_units: 48, units_by_kind: { flat: 48, house: 0, unknown: 0 },
+      pm2_median: 15300, pm2_min: 13900, pm2_max: 17250,
+    }],
+    pagination: { limit: 20, has_more: false },
+    as_of: "2026-10-30",
+    corpus_coverage: { basis: "developer_price_lists", as_of: "2026-10-30", unlocated: 0, unmatched_addresses: 0, excluded_addresses: 0, note: "n" },
+    note: "service note",
+  };
+
+  it("passes a named area through, formats the summary first and appends the credit footer", async () => {
+    mockGetDeveloperInvestments.mockResolvedValueOnce(withCredits(sampleInvestments));
+
+    const result = await client.callTool({
+      name: "list_developer_investments",
+      arguments: { location: "Kraków", street: " Złota ", investmentId: 41, limit: 10 },
+    });
+    const text = getTextContent(result);
+
+    expect(mockGetDeveloperInvestments).toHaveBeenCalledWith(
+      {
+        teryt: undefined, location: "Kraków", street: "Złota", lat: undefined, lng: undefined, radiusKm: undefined,
+        investmentId: 41, limit: 10, cursor: undefined,
+      },
+      "test-api-key",
+    );
+    expect(text).toContain("Area summary over all 3 investments");
+    expect(text).toContain("Osiedle Zielone (investment_id 41)");
+    expect(text).toContain("asking prices from developers' price lists");
+    expect(text).toContain("API tokens: 48 left (cost 2)");
+  });
+
+  it("passes a circle through and marks a cursor call as a continuation page", async () => {
+    mockGetDeveloperInvestments.mockResolvedValueOnce(withCredits({
+      ...sampleInvestments,
+      query: { ...sampleInvestments.query, location: null, resolved_teryt: null, lat: 50.06, lng: 19.94, radius_km: 3 },
+      pagination: { limit: 20, has_more: true, next_cursor: "next_PAGE-1" },
+    }));
+
+    const result = await client.callTool({
+      name: "list_developer_investments",
+      arguments: { lat: 50.06, lng: 19.94, radiusKm: 3, cursor: "prev_PAGE-0" },
+    });
+    const text = getTextContent(result);
+
+    expect(mockGetDeveloperInvestments).toHaveBeenCalledWith(
+      expect.objectContaining({ lat: 50.06, lng: 19.94, radiusKm: 3, cursor: "prev_PAGE-0" }),
+      "test-api-key",
+    );
+    expect(text).toContain("(next page)");
+    expect(text).toContain('Next page: pass cursor="next_PAGE-1"');
+  });
+
+  it("refuses the combinations the service refuses before calling it", async () => {
+    const cases: Array<[Record<string, unknown>, string]> = [
+      [{}, "Name the area first"],
+      [{ radiusKm: 2 }, "Name the area first"],
+      [{ teryt: "1261", lat: 50.06, lng: 19.94 }, "Pick one area input"],
+      [{ location: "Kraków", lat: 50.06 }, "Pick one area input"],
+      [{ location: "Kraków", radiusKm: 2 }, "radiusKm applies to a circle"],
+      [{ teryt: "12" }, "ONE code"],
+      [{ teryt: "1261,1465" }, "ONE code"],
+      [{ teryt: "12611" }, "ONE code"],
+      [{ location: "Kraków", street: "!!!" }, "at least one letter or digit"],
+      [{ lat: 50.06 }, "lat and lng must be given together"],
+      [{ lng: 19.94, radiusKm: 1 }, "lat and lng must be given together"],
+      [{ lat: 50.06, lng: 19.94, street: "Złota" }, "street narrows a teryt/location area"],
+    ];
+    for (const [args, message] of cases) {
+      const result = await client.callTool({ name: "list_developer_investments", arguments: args });
+      expect(getTextContent(result), JSON.stringify(args)).toContain(message);
+    }
+    expect(mockGetDeveloperInvestments).not.toHaveBeenCalled();
+  });
+
+  it("accepts a county, a municipality and a seven-digit code", async () => {
+    for (const teryt of ["1261", "126101", "1261011"]) {
+      mockGetDeveloperInvestments.mockResolvedValueOnce(withCredits(sampleInvestments));
+      const result = await client.callTool({ name: "list_developer_investments", arguments: { teryt } });
+      expect(result.isError).toBeFalsy();
+    }
+    expect(mockGetDeveloperInvestments).toHaveBeenCalledTimes(3);
+  });
+
+  it("rejects out-of-range numbers and oversized fields at the schema, with a hint for the radius", async () => {
+    const bad: Array<Record<string, unknown>> = [
+      { lat: 50.06, lng: 19.94, radiusKm: 6 },
+      { lat: 50.06, lng: 19.94, radiusKm: 0.05 },
+      { lat: 48.85, lng: 2.35 },
+      { location: "Kraków", limit: 51 },
+      { location: "Kraków", limit: 0 },
+      { location: "Kraków", investmentId: 0 },
+      { location: "Kraków", investmentId: 1.5 },
+      { location: "Kraków", cursor: "" },
+      { location: "Kraków", cursor: "A".repeat(201) },
+      { location: "Kraków", street: "A".repeat(101) },
+    ];
+    for (const args of bad) {
+      const result = await client.callTool({ name: "list_developer_investments", arguments: args });
+      expect(result.isError, JSON.stringify(args)).toBe(true);
+    }
+    const wide = await client.callTool({ name: "list_developer_investments", arguments: { lat: 50.06, lng: 19.94, radiusKm: 6 } });
+    expect(getTextContent(wide)).toContain("use teryt or location");
+    expect(mockGetDeveloperInvestments).not.toHaveBeenCalled();
+  });
+
+  it("words an ambiguous location with ready tool calls instead of REST paths", async () => {
+    mockGetDeveloperInvestments.mockRejectedValueOnce(new ApiHttpError("Invalid request: Ambiguous location: Bystra", {
+      status: 400, authMode: "api_key", detail: "Ambiguous location: Bystra",
+      hint: "Look up the code: GET /api/v1/locations?search=<fragment>",
+      candidates: [{ code: "246101", name: "Bystra", level: "municipality", typeName: "gmina" }] as LocationItem[],
+    }));
+
+    const result = await client.callTool({ name: "list_developer_investments", arguments: { location: "Bystra" } });
+    const text = getTextContent(result);
+    expect(result.isError).toBe(true);
+    expect(text).toContain('list_developer_investments(teryt="246101")');
+    expect(text).not.toContain("/api/v1/");
+  });
+
+  it("degrades a feature-off 503 into a plain message without reporting", async () => {
+    mockGetDeveloperInvestments.mockRejectedValueOnce(
+      new ApiHttpError("Service unavailable", { status: 503, authMode: "api_key", mode: "developer-investments-disabled" }),
+    );
+
+    const result = await client.callTool({ name: "list_developer_investments", arguments: { location: "Kraków" } });
+    expect(result.isError).toBe(true);
+    const text = getTextContent(result);
+    expect(text).toContain("temporarily unavailable");
+    expect(text).toContain("No credit was charged");
+    expect(text).not.toContain("-disabled");
+    expect(mockSentryCaptureException).not.toHaveBeenCalled();
+  });
+
+  it("turns a 504 into advice to narrow the area, without reporting it", async () => {
+    mockGetDeveloperInvestments.mockRejectedValueOnce(
+      new ApiHttpError("Query exceeded time limit.", { status: 504, authMode: "api_key" }),
+    );
+
+    const result = await client.callTool({ name: "list_developer_investments", arguments: { location: "Kraków" } });
+    expect(result.isError).toBe(true);
+    const text = getTextContent(result);
+    expect(text).toContain("too large to answer in time");
+    expect(text).toContain("smaller radiusKm");
+    expect(text).toContain("finer teryt");
+    expect(mockSentryCaptureException).not.toHaveBeenCalled();
+  });
+
+  it("reports any other 503 on the normal error path", async () => {
+    mockGetDeveloperInvestments.mockRejectedValueOnce(
+      new ApiHttpError("Service unavailable - try again shortly.", { status: 503, authMode: "api_key", mode: "developer-investments-data-unavailable" }),
+    );
+
+    const result = await client.callTool({ name: "list_developer_investments", arguments: { location: "Kraków" } });
+    expect(result.isError).toBe(true);
+    expect(getTextContent(result)).not.toContain("this feature is briefly switched off");
+    expect(mockSentryCaptureException).toHaveBeenCalled();
+  });
+
+  it("states the coverage qualifier and the switch-off caveat in the first sentence of the description", async () => {
+    const { tools } = await client.listTools();
+    const tool = tools.find((t) => t.name === "list_developer_investments")!;
+    const first = (tool.description ?? "").split("\n")[0]!;
+    expect(first).toContain("partial coverage");
+    expect(first).toContain("temporarily unavailable");
+    expect(tool.description).toContain("get_permits_in_area");
+    expect(tool.description).toContain("radiusKm");
+    expect(findGuardToken(JSON.stringify(tool))).toBeNull();
+  });
+});
+
 }); // end optional tools (flag on)
 
 describe("compare_locations", () => {
@@ -3024,6 +4753,17 @@ describe("compare_locations", () => {
         propertyType: 4,
         dateFrom: "2024-01-01",
       }),
+      "test-api-key",
+    );
+  });
+
+  it("counts marketType unknown as a filter and sends it as the sentinel", async () => {
+    mockCompareLocations.mockResolvedValueOnce(withCredits(sampleCompareResponse));
+
+    await client.callTool({ name: "compare_locations", arguments: { districts: "Mokotów,Wola", marketType: "unknown" } });
+
+    expect(mockCompareLocations).toHaveBeenCalledWith(
+      expect.objectContaining({ districts: "Mokotów,Wola", marketType: "unknown" }),
       "test-api-key",
     );
   });
@@ -3061,6 +4801,35 @@ describe("compare_locations", () => {
     expect(text).toContain("2024-01-01");
   });
 
+  describe("scope of the medians", () => {
+    const run = async (data: CompareResponse, args: Record<string, unknown>) => {
+      mockCompareLocations.mockResolvedValueOnce(withCredits(data));
+      return getTextContent(await client.callTool({
+        name: "compare_locations",
+        arguments: { districts: "Mokotów,Wola", propertyType: "unit", ...args },
+      }));
+    };
+
+    it("follows the dates passed: none and dateTo only get a note, any dateFrom none", async () => {
+      expect(await run(sampleCompareResponse, {}))
+        .toContain("Medians cover the full recorded history, not current prices; set dateFrom for a recent window.");
+      expect(await run(sampleCompareResponse, { dateTo: "2024-06-30" }))
+        .toContain("Medians cover all deeds up to 2024-06-30, not current prices; set dateFrom for a recent window.");
+      expect(await run(sampleCompareResponse, { dateFrom: "2024-01-01" })).not.toContain("Medians cover");
+      expect(await run(sampleCompareResponse, { dateFrom: "2024-01-01", dateTo: "2024-06-30" })).not.toContain("Medians cover");
+    });
+
+    it("stays silent when no district has a deed", async () => {
+      const zero = { median_price_m2: null, avg_area: null, min_date: null, max_date: null, total: 0 };
+      expect(await run({ "Mokotów": zero, "Wola": zero } satisfies CompareResponse, {})).not.toContain("Medians cover");
+    });
+
+    it("the tool description says the medians span the full history without dateFrom", async () => {
+      const { tools } = await client.listTools();
+      expect(tools.find((t) => t.name === "compare_locations")!.description).toContain("Without dateFrom, medians span the full history, not current prices.");
+    });
+  });
+
   it("shows suggestions for unmatched districts", async () => {
     const withSuggestion: CompareResponse = {
       "Mokotow": { median_price_m2: null, avg_area: null, min_date: null, max_date: null, total: 0, suggestions: ["Mokotów"] },
@@ -3074,6 +4843,42 @@ describe("compare_locations", () => {
     const text = getTextContent(result);
 
     expect(text).toContain("Did you mean: Mokotów");
+  });
+
+  describe("filter echo when nothing matched", () => {
+    const zeroEntry = { median_price_m2: null, avg_area: null, min_date: null, max_date: null, total: 0 };
+    const compare = async (args: Record<string, unknown>) =>
+      getTextContent(await client.callTool({ name: "compare_locations", arguments: { districts: "Mokotów,Wola", ...args } }));
+
+    it("echoes districts, filters and defaults when every entry has zero deeds, keeping the table opening", async () => {
+      mockCompareLocations.mockResolvedValueOnce(withCredits({ "Mokotów": zeroEntry, "Wola": zeroEntry } satisfies CompareResponse));
+      const text = await compare({ propertyType: "unit", minPrice: 99_000_000, includeDemographics: true });
+      expect(text.startsWith("Location comparison (2 districts):")).toBe(true);
+      expect(text).toContain("\nFilters used: districts=Mokotów,Wola, propertyType=unit, minPrice=99000000\nDefaults applied: transactionType=all, dates=all");
+      expect(text).not.toContain("includeDemographics");
+      expect(text.indexOf("Filters used:")).toBeLessThan(text.indexOf("API tokens:"));
+    });
+
+    it("echoes on an empty response object, after the unchanged 'No ' opening", async () => {
+      mockCompareLocations.mockResolvedValueOnce(withCredits({} satisfies CompareResponse));
+      const text = await compare({ propertyType: "unit", dateFrom: "2024-01-01" });
+      expect(text.startsWith("No comparison data available.\nFilters used: districts=Mokotów,Wola, propertyType=unit, dateFrom=2024-01-01")).toBe(true);
+      expect(text).toContain("\nDefaults applied: transactionType=all");
+      expect(text).not.toContain("dates=all");
+    });
+
+    it("puts the echo after the mpzpDesignation warning, last before the cost footer", async () => {
+      mockCompareLocations.mockResolvedValueOnce(withCredits({ "Mokotów": zeroEntry, "Wola": zeroEntry } satisfies CompareResponse));
+      const text = await compare({ propertyType: "land", mpzpDesignation: "bogus_code" });
+      expect(text).toContain("Warning: unrecognised mpzpDesignation");
+      expect(text.indexOf("Warning: unrecognised mpzpDesignation")).toBeLessThan(text.indexOf("Filters used:"));
+      expect(text.indexOf("Filters used:")).toBeLessThan(text.indexOf("API tokens:"));
+    });
+
+    it("adds nothing when at least one district has deeds", async () => {
+      mockCompareLocations.mockResolvedValueOnce(withCredits({ "Mokotów": zeroEntry, "Wola": sampleCompareResponse["Wola"]! } satisfies CompareResponse));
+      expect(await compare({ propertyType: "unit" })).not.toContain("Filters used:");
+    });
   });
 
   it("rejects 6 districts client-side (zod refinement)", async () => {
@@ -3142,7 +4947,7 @@ describe("compare_locations", () => {
   it("rejects whitespace-only string filters (mirror of the server guard)", async () => {
     const result = await client.callTool({
       name: "compare_locations",
-      arguments: { districts: "Mokotów,Wola", street: "   ", dateFrom: "  " },
+      arguments: { districts: "Mokotów,Wola", street: "   " },
     });
     expect(getTextContent(result)).toContain("at least one filter");
     expect(mockCompareLocations).not.toHaveBeenCalled();
@@ -3291,7 +5096,7 @@ describe("get_infrastructure_signals", () => {
       truncated: false,
     },
     kposk: { in_agglomeration: true, agglomerations: [{ name: "Warszawa", rlm: 2500000 }], truncated: false },
-    capex: { by_year: { "2026": { value_pln: 4506814136, doc_category: "ZmianaWPF", resolution_date: "2026-03-12", gmina_count: 1 } } },
+    capex: { by_year: { "2026": { value_pln: 4000000000, doc_category: "ZmianaWPF", resolution_date: "2026-03-12", gmina_count: 1 } } },
     meta: { coverage_note: "Tenders come from the national public procurement bulletin, which carries below-EU-threshold contracts only (from 2021).", as_of: "2026-07-07" },
   };
 
@@ -3363,37 +5168,44 @@ describe("get_infrastructure_signals", () => {
   });
 });
 
-// ── Tests: transactionId alias on every per-transaction tool ───────
+// ── Tests: get_transaction_layer routing and id spellings ──────────
 
-describe.each([
-  ["get_building_breakdown", mockGetBuildingBreakdown],
-  ["get_transaction_flood", mockGetTransactionFlood],
-  ["get_transaction_heritage", mockGetTransactionHeritage],
-  ["get_transaction_landslide", mockGetTransactionLandslide],
-  ["get_transaction_subsurface", mockGetTransactionSubsurface],
-  ["get_transaction_roads", mockGetTransactionRoads],
-  ["get_transaction_surroundings", mockGetTransactionSurroundings],
-  ["get_transaction_transit", mockGetTransactionTransit],
-  ["get_transaction_permits", mockGetTransactionPermits],
-  ["get_transaction_planning", mockGetTransactionPlanning],
-  ["get_transaction_farmland", mockGetTransactionFarmland],
-  ["get_transaction_nature", mockGetTransactionNature],
-] as const)("%s id parameter", (toolName, mockFn) => {
+const TX_LAYER_MOCKS = [
+  ["buildings", mockGetBuildingBreakdown],
+  ["flood", mockGetTransactionFlood],
+  ["heritage", mockGetTransactionHeritage],
+  ["landslide", mockGetTransactionLandslide],
+  ["subsurface", mockGetTransactionSubsurface],
+  ["roads", mockGetTransactionRoads],
+  ["surroundings", mockGetTransactionSurroundings],
+  ["transit", mockGetTransactionTransit],
+  ["permits", mockGetTransactionPermits],
+  ["planning", mockGetTransactionPlanning],
+  ["farmland", mockGetTransactionFarmland],
+  ["nature", mockGetTransactionNature],
+  // Listed because the layer flag is unset here, which means on.
+  ["properties", mockGetTransactionProperties],
+] as const;
+
+describe.each(TX_LAYER_MOCKS)("get_transaction_layer layer=%s id parameter", (layer, mockFn) => {
   const ID = "11111111-2222-3333-4444-555555555555";
   const OTHER_ID = "99999999-8888-7777-6666-555555555555";
 
   // Formatters may reject the minimal body; only the id routing is under test, so the reply text is not asserted.
   const arrange = () => mockFn.mockResolvedValueOnce(withCredits({ data: [], truncated: false }));
 
-  it("accepts transaction_id", async () => {
+  it("accepts transaction_id and reads only its own layer", async () => {
     arrange();
-    await client.callTool({ name: toolName, arguments: { transaction_id: ID } });
+    await client.callTool({ name: "get_transaction_layer", arguments: { transaction_id: ID, layer } });
     expect(mockFn).toHaveBeenCalledWith(ID, "test-api-key");
+    for (const [otherLayer, otherMock] of TX_LAYER_MOCKS) {
+      if (otherLayer !== layer) expect(otherMock, `${otherLayer} must not be read`).not.toHaveBeenCalled();
+    }
   });
 
   it("accepts the camelCase alias transactionId (not stripped or rejected by the schema)", async () => {
     arrange();
-    const result = await client.callTool({ name: toolName, arguments: { transactionId: ID } });
+    const result = await client.callTool({ name: "get_transaction_layer", arguments: { transactionId: ID, layer } });
     expect(mockFn).toHaveBeenCalledWith(ID, "test-api-key");
     expect(getTextContent(result)).not.toContain("is required");
     expect(getTextContent(result)).not.toContain("Invalid arguments");
@@ -3401,37 +5213,77 @@ describe.each([
 
   it("prefers transaction_id when both spellings are sent", async () => {
     arrange();
-    await client.callTool({ name: toolName, arguments: { transaction_id: ID, transactionId: OTHER_ID } });
+    await client.callTool({ name: "get_transaction_layer", arguments: { transaction_id: ID, transactionId: OTHER_ID, layer } });
     expect(mockFn).toHaveBeenCalledTimes(1);
     expect(mockFn).toHaveBeenCalledWith(ID, "test-api-key");
   });
 
   it("answers with an error and makes no API call when neither is sent", async () => {
-    const result = await client.callTool({ name: toolName, arguments: {} });
+    const result = await client.callTool({ name: "get_transaction_layer", arguments: { layer } });
     expect(result.isError).toBe(true);
     expect(getTextContent(result)).toBe("transaction_id is required - copy the id from a search_transactions result");
     expect(mockFn).not.toHaveBeenCalled();
   });
 
   it("still rejects a malformed alias before the API call", async () => {
-    const result = await client.callTool({ name: toolName, arguments: { transactionId: "not-a-uuid" } });
+    const result = await client.callTool({ name: "get_transaction_layer", arguments: { transactionId: "not-a-uuid", layer } });
     expect(result.isError).toBe(true);
     expect(getTextContent(result)).toContain("UUID");
     expect(mockFn).not.toHaveBeenCalled();
   });
+});
 
-  it("lists both fields as optional in the tool schema", async () => {
+describe("get_transaction_layer schema", () => {
+  const ID = "11111111-2222-3333-4444-555555555555";
+
+  it("lists both id fields as optional and layer as the required closed enum", async () => {
     const { tools } = await client.listTools();
-    const schema = tools.find((t) => t.name === toolName)?.inputSchema;
-    expect(Object.keys(schema?.properties ?? {})).toEqual(expect.arrayContaining(["transaction_id", "transactionId"]));
-    expect(schema?.required ?? []).not.toContain("transaction_id");
-    expect(schema?.required ?? []).not.toContain("transactionId");
+    const schema = tools.find((t) => t.name === "get_transaction_layer")?.inputSchema as
+      { properties?: Record<string, { enum?: string[] }>; required?: string[] } | undefined;
+    expect(Object.keys(schema?.properties ?? {})).toEqual(expect.arrayContaining(["transaction_id", "transactionId", "layer"]));
+    expect(schema?.required ?? []).toEqual(["layer"]);
+    expect(schema?.properties?.layer?.enum).toEqual(TX_LAYER_MOCKS.map(([layer]) => layer));
+  });
+
+  it("rejects a call without layer before any API call", async () => {
+    const result = await client.callTool({ name: "get_transaction_layer", arguments: { transaction_id: ID } });
+    expect(result.isError).toBe(true);
+    expect(getTextContent(result)).toContain("Invalid arguments for tool get_transaction_layer");
+    for (const [, mockFn] of TX_LAYER_MOCKS) expect(mockFn).not.toHaveBeenCalled();
+  });
+
+  it("rejects a layer outside the enum, including a retired tool name, before any API call", async () => {
+    for (const layer of ["get_transaction_flood", "Flood", "mpzp", ""]) {
+      const result = await client.callTool({ name: "get_transaction_layer", arguments: { transaction_id: ID, layer } });
+      expect(result.isError, layer).toBe(true);
+      expect(getTextContent(result)).toContain("Invalid arguments for tool get_transaction_layer");
+    }
+    for (const [, mockFn] of TX_LAYER_MOCKS) expect(mockFn).not.toHaveBeenCalled();
+  });
+
+  it("describes every layer with its limit, planning as POG and permits with the three coverage states", async () => {
+    const { tools } = await client.listTools();
+    const tool = tools.find((t) => t.name === "get_transaction_layer");
+    const layerDesc = (tool?.inputSchema as { properties?: Record<string, { description?: string }> }).properties?.layer?.description ?? "";
+    for (const [layer] of TX_LAYER_MOCKS) expect(layerDesc, layer).toMatch(new RegExp(`^${layer} = `, "m"));
+    expect(layerDesc).toContain("not a local plan (MPZP)");
+    expect(layerDesc).toContain("not soil class");
+    for (const state of ["covered", "covered_no_data", "not_covered"]) expect(layerDesc).toContain(state);
+    expect(layerDesc).toContain("get_permits_in_area");
+    expect(tool?.description).toContain("get_parcel_report");
+    expect(tool?.description).not.toContain("TWO-STATE");
+  });
+
+  it("is the only tool for the layers: the retired per-layer names are not listed", async () => {
+    const { tools } = await client.listTools();
+    const names = tools.map((t) => t.name);
+    expect(names.filter((n) => n.startsWith("get_transaction_") || n === "get_building_breakdown")).toEqual(["get_transaction_layer"]);
   });
 });
 
-// ── Tests: get_building_breakdown ──────────────────────────────────
+// ── Tests: get_transaction_layer buildings ──────────────────────────────────
 
-describe("get_building_breakdown", () => {
+describe("get_transaction_layer buildings", () => {
   const VALID_UUID = "11111111-2222-3333-4444-555555555555";
 
   it("renders a multi-building breakdown with credit footer", async () => {
@@ -3443,7 +5295,7 @@ describe("get_building_breakdown", () => {
       truncated: false,
     }));
 
-    const result = await client.callTool({ name: "get_building_breakdown", arguments: { transaction_id: VALID_UUID } });
+    const result = await client.callTool({ name: "get_transaction_layer", arguments: { transaction_id: VALID_UUID, layer: "buildings" } });
     const text = getTextContent(result);
 
     expect(mockGetBuildingBreakdown).toHaveBeenCalledWith(VALID_UUID, "test-api-key");
@@ -3464,7 +5316,7 @@ describe("get_building_breakdown", () => {
       truncated: false,
     }));
 
-    const result = await client.callTool({ name: "get_building_breakdown", arguments: { transaction_id: VALID_UUID } });
+    const result = await client.callTool({ name: "get_transaction_layer", arguments: { transaction_id: VALID_UUID, layer: "buildings" } });
     const text = getTextContent(result);
 
     expect(text).toContain("alt. measurement");
@@ -3480,7 +5332,7 @@ describe("get_building_breakdown", () => {
       truncated: false,
     }));
 
-    const result = await client.callTool({ name: "get_building_breakdown", arguments: { transaction_id: VALID_UUID } });
+    const result = await client.callTool({ name: "get_transaction_layer", arguments: { transaction_id: VALID_UUID, layer: "buildings" } });
     const text = getTextContent(result);
 
     expect(text).toContain("footprint");
@@ -3492,7 +5344,7 @@ describe("get_building_breakdown", () => {
   it("empty data (no buildings / unknown id) → friendly message", async () => {
     mockGetBuildingBreakdown.mockResolvedValueOnce(withCredits({ data: [], truncated: false }));
 
-    const result = await client.callTool({ name: "get_building_breakdown", arguments: { transaction_id: VALID_UUID } });
+    const result = await client.callTool({ name: "get_transaction_layer", arguments: { transaction_id: VALID_UUID, layer: "buildings" } });
     const text = getTextContent(result);
 
     expect(text).toContain("No per-building data available");
@@ -3504,14 +5356,14 @@ describe("get_building_breakdown", () => {
       truncated: true,
     }));
 
-    const result = await client.callTool({ name: "get_building_breakdown", arguments: { transaction_id: VALID_UUID } });
+    const result = await client.callTool({ name: "get_transaction_layer", arguments: { transaction_id: VALID_UUID, layer: "buildings" } });
     const text = getTextContent(result);
 
     expect(text).toContain("first 500 buildings");
   });
 
   it("rejects a malformed transaction_id via zod, no API call (protects credit)", async () => {
-    const result = await client.callTool({ name: "get_building_breakdown", arguments: { transaction_id: "not-a-uuid" } });
+    const result = await client.callTool({ name: "get_transaction_layer", arguments: { transaction_id: "not-a-uuid", layer: "buildings" } });
 
     expect(result.isError).toBe(true);
     expect(getTextContent(result)).toContain("UUID");
@@ -3524,16 +5376,53 @@ describe("get_building_breakdown", () => {
       truncated: false,
     }));
 
-    const result = await client.callTool({ name: "get_building_breakdown", arguments: { transaction_id: VALID_UUID } });
+    const result = await client.callTool({ name: "get_transaction_layer", arguments: { transaction_id: VALID_UUID, layer: "buildings" } });
     const text = getTextContent(result).toLowerCase();
 
     expect(findGuardToken(text)).toBeNull();
   });
 });
 
-// ── Tests: get_transaction_flood ───────────────────────────────────
+// ── Tests: get_transaction_layer layer line ──────────────────────────────
 
-describe("get_transaction_flood", () => {
+describe("get_transaction_layer layer line", () => {
+  const ID = "11111111-2222-3333-4444-555555555555";
+  const call = async (layer: string) =>
+    getTextContent(await client.callTool({ name: "get_transaction_layer", arguments: { transaction_id: ID, layer } }));
+
+  it("closes an empty reply with the layer and id, after the unchanged opening and before the cost footer", async () => {
+    mockGetTransactionFlood.mockResolvedValueOnce(withCredits({ data: [], truncated: false }));
+    const text = await call("flood");
+    expect(text.startsWith("No mapped flood-hazard zone")).toBe(true);
+    expect(text).toContain(`\nLayer: flood, transaction_id: ${ID}\n---\nAPI tokens:`);
+  });
+
+  it("adds the same line to a populated reply", async () => {
+    mockGetTransactionFlood.mockResolvedValueOnce(withCredits({
+      data: [{ flood_risk: "high", severity_rank: 1, worst_scenario: "river flood, 1-in-10-year", source: "river", depth_class: null, pct_in_zone: "45.00", nearest_zone_m: 0, scenarios: [] }],
+      truncated: false,
+    }));
+    const text = await call("flood");
+    expect(text.startsWith("Per-parcel flood-zone breakdown")).toBe(true);
+    expect(text).toContain(`\nLayer: flood, transaction_id: ${ID}\n---\nAPI tokens:`);
+  });
+
+  it("reaches the empty replies that do not open with 'No ' (planning covered_no_data, permits not_covered)", async () => {
+    mockGetTransactionPlanning.mockResolvedValueOnce(withCredits({ data: [], coverage: "covered_no_data", truncated: false }));
+    const planning = await call("planning");
+    expect(planning.startsWith("This transaction's municipality has an adopted general plan")).toBe(true);
+    expect(planning).toContain(`\nLayer: planning, transaction_id: ${ID}`);
+
+    mockGetTransactionPermits.mockResolvedValueOnce(withCredits({ data: [], coverage: "not_covered", truncated: false }));
+    const permits = await call("permits");
+    expect(permits.startsWith("Transaction id not found")).toBe(true);
+    expect(permits).toContain(`\nLayer: permits, transaction_id: ${ID}`);
+  });
+});
+
+// ── Tests: get_transaction_layer flood ───────────────────────────────────
+
+describe("get_transaction_layer flood", () => {
   const VALID_UUID = "11111111-2222-3333-4444-555555555555";
 
   it("renders a per-parcel flood breakdown with credit footer", async () => {
@@ -3549,7 +5438,7 @@ describe("get_transaction_flood", () => {
       truncated: false,
     }));
 
-    const result = await client.callTool({ name: "get_transaction_flood", arguments: { transaction_id: VALID_UUID } });
+    const result = await client.callTool({ name: "get_transaction_layer", arguments: { transaction_id: VALID_UUID, layer: "flood" } });
     const text = getTextContent(result);
 
     expect(mockGetTransactionFlood).toHaveBeenCalledWith(VALID_UUID, "test-api-key");
@@ -3563,7 +5452,7 @@ describe("get_transaction_flood", () => {
   it("two-state empty data → neutral message that never asserts safety", async () => {
     mockGetTransactionFlood.mockResolvedValueOnce(withCredits({ data: [], truncated: false }));
 
-    const result = await client.callTool({ name: "get_transaction_flood", arguments: { transaction_id: VALID_UUID } });
+    const result = await client.callTool({ name: "get_transaction_layer", arguments: { transaction_id: VALID_UUID, layer: "flood" } });
     const text = getTextContent(result);
 
     expect(text).toContain("No mapped flood-hazard zone");
@@ -3571,7 +5460,7 @@ describe("get_transaction_flood", () => {
   });
 
   it("rejects a malformed transaction_id via zod, no API call (protects credit)", async () => {
-    const result = await client.callTool({ name: "get_transaction_flood", arguments: { transaction_id: "not-a-uuid" } });
+    const result = await client.callTool({ name: "get_transaction_layer", arguments: { transaction_id: "not-a-uuid", layer: "flood" } });
 
     expect(result.isError).toBe(true);
     expect(getTextContent(result)).toContain("UUID");
@@ -3579,9 +5468,9 @@ describe("get_transaction_flood", () => {
   });
 });
 
-// ── Tests: get_transaction_heritage ────────────────────────────────
+// ── Tests: get_transaction_layer heritage ────────────────────────────────
 
-describe("get_transaction_heritage", () => {
+describe("get_transaction_layer heritage", () => {
   const VALID_UUID = "11111111-2222-3333-4444-555555555555";
 
   it("renders a per-parcel heritage breakdown with credit footer", async () => {
@@ -3596,7 +5485,7 @@ describe("get_transaction_heritage", () => {
       truncated: false,
     }));
 
-    const result = await client.callTool({ name: "get_transaction_heritage", arguments: { transaction_id: VALID_UUID } });
+    const result = await client.callTool({ name: "get_transaction_layer", arguments: { transaction_id: VALID_UUID, layer: "heritage" } });
     const text = getTextContent(result);
 
     expect(mockGetTransactionHeritage).toHaveBeenCalledWith(VALID_UUID, "test-api-key");
@@ -3610,7 +5499,7 @@ describe("get_transaction_heritage", () => {
   it("two-state empty data → neutral message that never asserts the absence of protection", async () => {
     mockGetTransactionHeritage.mockResolvedValueOnce(withCredits({ data: [], truncated: false }));
 
-    const result = await client.callTool({ name: "get_transaction_heritage", arguments: { transaction_id: VALID_UUID } });
+    const result = await client.callTool({ name: "get_transaction_layer", arguments: { transaction_id: VALID_UUID, layer: "heritage" } });
     const text = getTextContent(result);
 
     expect(text).toContain("No heritage-listing records found");
@@ -3618,7 +5507,7 @@ describe("get_transaction_heritage", () => {
   });
 
   it("rejects a malformed transaction_id via zod, no API call (protects credit)", async () => {
-    const result = await client.callTool({ name: "get_transaction_heritage", arguments: { transaction_id: "not-a-uuid" } });
+    const result = await client.callTool({ name: "get_transaction_layer", arguments: { transaction_id: "not-a-uuid", layer: "heritage" } });
 
     expect(result.isError).toBe(true);
     expect(getTextContent(result)).toContain("UUID");
@@ -3626,9 +5515,9 @@ describe("get_transaction_heritage", () => {
   });
 });
 
-// ── Tests: get_transaction_landslide ───────────────────────────────
+// ── Tests: get_transaction_layer landslide ───────────────────────────────
 
-describe("get_transaction_landslide", () => {
+describe("get_transaction_layer landslide", () => {
   const VALID_UUID = "11111111-2222-3333-4444-555555555555";
 
   it("renders a per-parcel landslide breakdown with credit footer", async () => {
@@ -3643,7 +5532,7 @@ describe("get_transaction_landslide", () => {
       truncated: false,
     }));
 
-    const result = await client.callTool({ name: "get_transaction_landslide", arguments: { transaction_id: VALID_UUID } });
+    const result = await client.callTool({ name: "get_transaction_layer", arguments: { transaction_id: VALID_UUID, layer: "landslide" } });
     const text = getTextContent(result);
 
     expect(mockGetTransactionLandslide).toHaveBeenCalledWith(VALID_UUID, "test-api-key");
@@ -3656,7 +5545,7 @@ describe("get_transaction_landslide", () => {
   it("two-state empty data → neutral message that never asserts safety", async () => {
     mockGetTransactionLandslide.mockResolvedValueOnce(withCredits({ data: [], truncated: false }));
 
-    const result = await client.callTool({ name: "get_transaction_landslide", arguments: { transaction_id: VALID_UUID } });
+    const result = await client.callTool({ name: "get_transaction_layer", arguments: { transaction_id: VALID_UUID, layer: "landslide" } });
     const text = getTextContent(result);
 
     expect(text).toContain("No mapped landslide-hazard zone");
@@ -3664,7 +5553,7 @@ describe("get_transaction_landslide", () => {
   });
 
   it("rejects a malformed transaction_id via zod, no API call (protects credit)", async () => {
-    const result = await client.callTool({ name: "get_transaction_landslide", arguments: { transaction_id: "not-a-uuid" } });
+    const result = await client.callTool({ name: "get_transaction_layer", arguments: { transaction_id: "not-a-uuid", layer: "landslide" } });
 
     expect(result.isError).toBe(true);
     expect(getTextContent(result)).toContain("UUID");
@@ -3672,9 +5561,9 @@ describe("get_transaction_landslide", () => {
   });
 });
 
-// ── Tests: get_transaction_nature ──────────────────────────────────
+// ── Tests: get_transaction_layer nature ──────────────────────────────────
 
-describe("get_transaction_nature", () => {
+describe("get_transaction_layer nature", () => {
   const VALID_UUID = "11111111-2222-3333-4444-555555555555";
 
   it("renders a per-parcel nature breakdown with credit footer", async () => {
@@ -3691,7 +5580,7 @@ describe("get_transaction_nature", () => {
       truncated: false,
     }));
 
-    const result = await client.callTool({ name: "get_transaction_nature", arguments: { transaction_id: VALID_UUID } });
+    const result = await client.callTool({ name: "get_transaction_layer", arguments: { transaction_id: VALID_UUID, layer: "nature" } });
     const text = getTextContent(result);
 
     expect(mockGetTransactionNature).toHaveBeenCalledWith(VALID_UUID, "test-api-key");
@@ -3705,7 +5594,7 @@ describe("get_transaction_nature", () => {
   it("empty + covered_no_data → the checked negative, never 'building is allowed'", async () => {
     mockGetTransactionNature.mockResolvedValueOnce(withCredits({ data: [], truncated: false, coverage: "covered_no_data" }));
 
-    const result = await client.callTool({ name: "get_transaction_nature", arguments: { transaction_id: VALID_UUID } });
+    const result = await client.callTool({ name: "get_transaction_layer", arguments: { transaction_id: VALID_UUID, layer: "nature" } });
     const text = getTextContent(result);
 
     expect(text).toContain("No forest within 2 km and no protected natural area overlaps");
@@ -3717,7 +5606,7 @@ describe("get_transaction_nature", () => {
   it("empty + not_covered → says nothing was checked, not that there is nothing there", async () => {
     mockGetTransactionNature.mockResolvedValueOnce(withCredits({ data: [], truncated: false, coverage: "not_covered" }));
 
-    const result = await client.callTool({ name: "get_transaction_nature", arguments: { transaction_id: VALID_UUID } });
+    const result = await client.callTool({ name: "get_transaction_layer", arguments: { transaction_id: VALID_UUID, layer: "nature" } });
     const text = getTextContent(result);
 
     expect(text).toContain("nothing was checked");
@@ -3725,7 +5614,7 @@ describe("get_transaction_nature", () => {
   });
 
   it("rejects a malformed transaction_id via zod, no API call (protects credit)", async () => {
-    const result = await client.callTool({ name: "get_transaction_nature", arguments: { transaction_id: "not-a-uuid" } });
+    const result = await client.callTool({ name: "get_transaction_layer", arguments: { transaction_id: "not-a-uuid", layer: "nature" } });
 
     expect(result.isError).toBe(true);
     expect(getTextContent(result)).toContain("UUID");
@@ -3733,9 +5622,9 @@ describe("get_transaction_nature", () => {
   });
 });
 
-// ── Tests: get_transaction_surroundings ────────────────────────────
+// ── Tests: get_transaction_layer surroundings ────────────────────────────
 
-describe("get_transaction_surroundings", () => {
+describe("get_transaction_layer surroundings", () => {
   const VALID_UUID = "11111111-2222-3333-4444-555555555555";
 
   it("renders a per-plot surroundings breakdown with credit footer", async () => {
@@ -3754,7 +5643,7 @@ describe("get_transaction_surroundings", () => {
       truncated: false,
     }));
 
-    const result = await client.callTool({ name: "get_transaction_surroundings", arguments: { transaction_id: VALID_UUID } });
+    const result = await client.callTool({ name: "get_transaction_layer", arguments: { transaction_id: VALID_UUID, layer: "surroundings" } });
     const text = getTextContent(result);
 
     expect(mockGetTransactionSurroundings).toHaveBeenCalledWith(VALID_UUID, "test-api-key");
@@ -3770,14 +5659,14 @@ describe("get_transaction_surroundings", () => {
   it("two-state empty data → neutral message (no linked plots or unknown id)", async () => {
     mockGetTransactionSurroundings.mockResolvedValueOnce(withCredits({ data: [], truncated: false }));
 
-    const result = await client.callTool({ name: "get_transaction_surroundings", arguments: { transaction_id: VALID_UUID } });
+    const result = await client.callTool({ name: "get_transaction_layer", arguments: { transaction_id: VALID_UUID, layer: "surroundings" } });
     const text = getTextContent(result);
 
     expect(text).toContain("No surroundings data is available");
   });
 
   it("rejects a malformed transaction_id via zod, no API call (protects credit)", async () => {
-    const result = await client.callTool({ name: "get_transaction_surroundings", arguments: { transaction_id: "not-a-uuid" } });
+    const result = await client.callTool({ name: "get_transaction_layer", arguments: { transaction_id: "not-a-uuid", layer: "surroundings" } });
 
     expect(result.isError).toBe(true);
     expect(getTextContent(result)).toContain("UUID");
@@ -3785,9 +5674,9 @@ describe("get_transaction_surroundings", () => {
   });
 });
 
-// ── Tests: get_transaction_roads ────────────────────────────────────
+// ── Tests: get_transaction_layer roads ────────────────────────────────────
 
-describe("get_transaction_roads", () => {
+describe("get_transaction_layer roads", () => {
   const VALID_UUID = "11111111-2222-3333-4444-555555555555";
 
   it("renders a per-plot road-access breakdown with the framing note and the credit footer", async () => {
@@ -3810,7 +5699,7 @@ describe("get_transaction_roads", () => {
       truncated: false,
     }));
 
-    const result = await client.callTool({ name: "get_transaction_roads", arguments: { transaction_id: VALID_UUID } });
+    const result = await client.callTool({ name: "get_transaction_layer", arguments: { transaction_id: VALID_UUID, layer: "roads" } });
     const text = getTextContent(result);
 
     expect(mockGetTransactionRoads).toHaveBeenCalledWith(VALID_UUID, "test-api-key");
@@ -3827,13 +5716,13 @@ describe("get_transaction_roads", () => {
   it("two-state empty data → neutral message (no linked plots or unknown id)", async () => {
     mockGetTransactionRoads.mockResolvedValueOnce(withCredits({ data: [], truncated: false }));
 
-    const result = await client.callTool({ name: "get_transaction_roads", arguments: { transaction_id: VALID_UUID } });
+    const result = await client.callTool({ name: "get_transaction_layer", arguments: { transaction_id: VALID_UUID, layer: "roads" } });
 
     expect(getTextContent(result)).toContain("No road-access data is available");
   });
 
   it("rejects a malformed transaction_id via zod, no API call (protects credit)", async () => {
-    const result = await client.callTool({ name: "get_transaction_roads", arguments: { transaction_id: "not-a-uuid" } });
+    const result = await client.callTool({ name: "get_transaction_layer", arguments: { transaction_id: "not-a-uuid", layer: "roads" } });
 
     expect(result.isError).toBe(true);
     expect(getTextContent(result)).toContain("UUID");
@@ -3841,9 +5730,9 @@ describe("get_transaction_roads", () => {
   });
 });
 
-// ── Tests: get_transaction_transit ──────────────────────────────────
+// ── Tests: get_transaction_layer transit ──────────────────────────────────
 
-describe("get_transaction_transit", () => {
+describe("get_transaction_layer transit", () => {
   const VALID_UUID = "11111111-2222-3333-4444-555555555555";
 
   it("renders a per-parcel transit breakdown with credit footer", async () => {
@@ -3859,7 +5748,7 @@ describe("get_transaction_transit", () => {
       truncated: false,
     }));
 
-    const result = await client.callTool({ name: "get_transaction_transit", arguments: { transaction_id: VALID_UUID } });
+    const result = await client.callTool({ name: "get_transaction_layer", arguments: { transaction_id: VALID_UUID, layer: "transit" } });
     const text = getTextContent(result);
 
     expect(mockGetTransactionTransit).toHaveBeenCalledWith(VALID_UUID, "test-api-key");
@@ -3874,7 +5763,7 @@ describe("get_transaction_transit", () => {
   it("two-state empty data → neutral message that never asserts 'no transit access'", async () => {
     mockGetTransactionTransit.mockResolvedValueOnce(withCredits({ data: [], truncated: false }));
 
-    const result = await client.callTool({ name: "get_transaction_transit", arguments: { transaction_id: VALID_UUID } });
+    const result = await client.callTool({ name: "get_transaction_layer", arguments: { transaction_id: VALID_UUID, layer: "transit" } });
     const text = getTextContent(result);
 
     expect(text).toContain("No public transport stop is recorded");
@@ -3882,7 +5771,7 @@ describe("get_transaction_transit", () => {
   });
 
   it("rejects a malformed transaction_id via zod, no API call (protects credit)", async () => {
-    const result = await client.callTool({ name: "get_transaction_transit", arguments: { transaction_id: "not-a-uuid" } });
+    const result = await client.callTool({ name: "get_transaction_layer", arguments: { transaction_id: "not-a-uuid", layer: "transit" } });
 
     expect(result.isError).toBe(true);
     expect(getTextContent(result)).toContain("UUID");
@@ -3900,14 +5789,14 @@ describe("get_transaction_transit", () => {
       truncated: false,
     }));
 
-    const result = await client.callTool({ name: "get_transaction_transit", arguments: { transaction_id: VALID_UUID } });
+    const result = await client.callTool({ name: "get_transaction_layer", arguments: { transaction_id: VALID_UUID, layer: "transit" } });
     expect(findGuardToken(getTextContent(result))).toBeNull();
   });
 });
 
-// ── Tests: get_transaction_farmland ────────────────────────────────
+// ── Tests: get_transaction_layer farmland ────────────────────────────────
 
-describe("get_transaction_farmland", () => {
+describe("get_transaction_layer farmland", () => {
   const VALID_UUID = "11111111-2222-3333-4444-555555555555";
 
   it("renders a per-parcel agricultural land-eligibility breakdown with credit footer", async () => {
@@ -3919,7 +5808,7 @@ describe("get_transaction_farmland", () => {
       as_of: "2026-07-01",
     }));
 
-    const result = await client.callTool({ name: "get_transaction_farmland", arguments: { transaction_id: VALID_UUID } });
+    const result = await client.callTool({ name: "get_transaction_layer", arguments: { transaction_id: VALID_UUID, layer: "farmland" } });
     const text = getTextContent(result);
 
     expect(mockGetTransactionFarmland).toHaveBeenCalledWith(VALID_UUID, "test-api-key");
@@ -3935,7 +5824,7 @@ describe("get_transaction_farmland", () => {
       data: [], truncated: false, parcels_total: 0, parcels_with_data: 0, as_of: null,
     }));
 
-    const result = await client.callTool({ name: "get_transaction_farmland", arguments: { transaction_id: VALID_UUID } });
+    const result = await client.callTool({ name: "get_transaction_layer", arguments: { transaction_id: VALID_UUID, layer: "farmland" } });
     const text = getTextContent(result);
 
     expect(text).toContain("No eligible agricultural area found for the linked parcels");
@@ -3943,7 +5832,7 @@ describe("get_transaction_farmland", () => {
   });
 
   it("rejects a malformed transaction_id via zod, no API call (protects credit)", async () => {
-    const result = await client.callTool({ name: "get_transaction_farmland", arguments: { transaction_id: "not-a-uuid" } });
+    const result = await client.callTool({ name: "get_transaction_layer", arguments: { transaction_id: "not-a-uuid", layer: "farmland" } });
 
     expect(result.isError).toBe(true);
     expect(getTextContent(result)).toContain("UUID");
@@ -3973,11 +5862,11 @@ describe("search_transactions building surfacing", () => {
     const text = getTextContent(result);
 
     expect(text).toContain("id: 11111111-2222-3333-4444-555555555555");
-    expect(text).toContain("get_building_breakdown");
+    expect(text).toContain('get_transaction_layer(transaction_id, layer="buildings")');
   });
 
   it("surfaces id but NOT the breakdown tip when no row has buildings", async () => {
-    // id is unconditional (deep link); the get_building_breakdown tip stays gated.
+    // id is unconditional (deep link); the buildings-layer tip stays gated.
     mockGetTransactions.mockResolvedValueOnce(withCredits(sampleTransactionsResponse));
     mockGetTransactionsSummary.mockResolvedValueOnce(withCredits(sampleSummary));
 
@@ -3985,7 +5874,7 @@ describe("search_transactions building surfacing", () => {
     const text = getTextContent(result);
 
     expect(text).toContain("id: tx-1");
-    expect(text).not.toContain("get_building_breakdown");
+    expect(text).not.toContain('layer="buildings"');
   });
 });
 
@@ -4311,8 +6200,8 @@ describe("list_locations with TERYT hierarchy", () => {
     expect(text).toContain("1465 - Warszawa");
     // Mokotów is now printed with its TERYT code and a name-based follow-up, not in "no code".
     expect(text).toContain("146505 - Mokotów");
-    expect(text).toContain('search_transactions(location="Mokotów")');
-    expect(text).toContain('search_transactions(location="Warszawa")');
+    expect(text).toContain("substitute the unit's code/name for <code>/<name>:");
+    expect(text).toContain('search_transactions(location="<name>")');
   });
 
   it("city-key district lift degrades to today's shape when the child fetch throws", async () => {
@@ -4382,7 +6271,7 @@ describe("list_locations with TERYT hierarchy", () => {
 
       expect(text).toContain('No locations found matching "Atlantyda".');
       expect(text).toContain(NOTE_FOR("Atlantyda"));
-      expect(text).toContain("search_by_area");
+      expect(text).toContain("search_transactions (latitude, longitude, radiusKm)");
       expect(text).toContain("resolve_parcel with a precinct name plus parcel number");
     });
 
@@ -4651,6 +6540,24 @@ describe("edge cases", () => {
     );
   });
 
+  it("search_transactions sends marketType unknown to the API as the sentinel, in the rows and the summary call", async () => {
+    mockGetTransactions.mockResolvedValueOnce(withCredits(sampleTransactionsResponse));
+    mockGetTransactionsSummary.mockResolvedValueOnce(withCredits(sampleSummary));
+
+    await client.callTool({ name: "search_transactions", arguments: { marketType: "unknown" } });
+
+    expect(mockGetTransactions).toHaveBeenCalledWith(expect.objectContaining({ marketType: "unknown" }), "test-api-key");
+    expect(mockGetTransactionsSummary).toHaveBeenCalledWith(expect.objectContaining({ marketType: "unknown" }), "test-api-key");
+  });
+
+  it("search_transactions refuses a marketType outside the list instead of dropping the filter", async () => {
+    const result = await client.callTool({ name: "search_transactions", arguments: { marketType: "other" } });
+
+    expect(result.isError).toBe(true);
+    expect(mockGetTransactions).not.toHaveBeenCalled();
+    expect(mockGetTransactionsSummary).not.toHaveBeenCalled();
+  });
+
   it("search_transactions passes street, buildingNumber, parcelId", async () => {
     mockGetTransactions.mockResolvedValueOnce(withCredits(sampleTransactionsResponse));
     mockGetTransactionsSummary.mockResolvedValueOnce(withCredits(sampleSummary));
@@ -4874,7 +6781,7 @@ describe("tool.call identity: user_id in stderr log + Sentry setUser", () => {
     expect(mockSentrySetUser).toHaveBeenCalledWith({ id: "cngrm_test" });
   });
 
-  // End-to-end guard for the plan-CR MAJOR: a malformed OAuth-shaped key (\x01 prefix, no valid ctx)
+  // End-to-end guard: a malformed OAuth-shaped key (\x01 prefix, no valid ctx)
   // must NOT leak the raw \x01 control byte into the log — it stays the stable "oauth" label.
   it("malformed OAuth key: falls back to 'oauth', no raw \\x01 byte in the log line", async () => {
     mockGetStats.mockResolvedValueOnce(withCredits(sampleStats));
@@ -4930,7 +6837,7 @@ describe("missing auth context", () => {
   it("stdio: points at the signup page and the config key, not at the bug tracker", async () => {
     delete process.env.MCP_TRANSPORT;
     const text = await callWithoutKey();
-    expect(text).toContain("https://cenogram.pl/api?src=mcpstdio");
+    expect(text).toContain("https://cenogram.pl/mcp?src=mcpstdio");
     expect(text).toContain("CENOGRAM_API_KEY");
     expect(text).not.toMatch(/internal/i);
     expect(text).not.toMatch(/report/i);
@@ -4958,7 +6865,7 @@ describe("list_parcels_in_area", () => {
   const parcelList: ParcelListResponse = {
     data: [
       { id: "u-1", parcel_id: "146518_8.0108.27", parcel_key: "146518_8.0108", district: "Wawer", lat: 52.1234, lng: 21.0567 },
-      // Second row is deliberately the hard one: identity withheld AND no outline held.
+      // Second row is deliberately the hard one: null identity AND no outline.
       { id: "u-2", parcel_id: null, parcel_key: null, district: null, lat: null, lng: null },
     ],
     pagination: { limit: 250, has_more: true, next_cursor: "Y3Vyc29yLTI" },
@@ -5179,9 +7086,7 @@ describe("list_parcels_in_area", () => {
     });
 
     it("refuses a street fragment with fewer than four letters or digits", async () => {
-      // Character count is not the test: punctuation yields nothing an index over names can be
-      // searched by, so "!!!" would be answered by reading every street name we hold. A single-gram
-      // 3-letter fragment matches too many names to serve, so the floor is four.
+      // Punctuation leaves nothing to search by and a 3-letter fragment matches too many street names, so the floor is four.
       const text = await call({ teryt: "1465", street: "!!!" });
       expect(text).toContain("letters or digits");
       expectNoApiCall();
@@ -5236,7 +7141,7 @@ describe("list_parcels_in_area", () => {
 
       expect(text).toContain("(parcel number requires a paid plan)");
       expect(text).not.toContain("null");
-      expect(text).toContain("no outline held");
+      expect(text).toContain("Outline unavailable");
     });
 
     it("hands the cursor back so the caller can page", async () => {
@@ -5284,7 +7189,7 @@ describe("list_parcels_in_area", () => {
       expect(text).not.toContain("Outline centre: unknown");
     });
 
-    it("reads an empty area as an answer, and names the reason it is usually empty", async () => {
+    it("reads an empty area as an answer, and says why an empty list is not proof of no parcels", async () => {
       mockListParcels.mockResolvedValueOnce(withCredits({
         data: [],
         pagination: { limit: 250, has_more: false },
@@ -5293,11 +7198,33 @@ describe("list_parcels_in_area", () => {
       const text = await call({ teryt: "1465" });
 
       expect(text).toContain("No parcels found for teryt 1465");
-      // Still an answer rather than a failure — but "the filter matched nothing" was the wrong half
-      // of the truth: coverage is near-complete but not the whole register, so a model must not read this as "no parcels here".
+      // An empty list is still an answer; the text must also say that an empty list is not proof of no parcels.
       expect(text).toContain("The filter is valid");
       expect(text).toContain("near-complete coverage of the cadastral register rather than the whole of it");
       expect(text).not.toContain("This is an answer, not a failure");
+    });
+
+    it("names the surface range an empty answer was filtered by", async () => {
+      const empty = () => mockListParcels.mockResolvedValueOnce(withCredits({
+        data: [],
+        pagination: { limit: 250, has_more: false },
+      } satisfies ParcelListResponse));
+
+      empty();
+      expect(await call({ teryt: "1465", minArea: 500, maxArea: 2000 })).toContain("No parcels found for teryt 1465, area 500-2000 m². The filter is valid");
+      empty();
+      expect(await call({ teryt: "1465", minArea: 500 })).toContain("No parcels found for teryt 1465, area ≥500 m². The filter is valid");
+      empty();
+      expect(await call({ teryt: "1465", maxArea: 2000 })).toContain("No parcels found for teryt 1465, area ≤2000 m². The filter is valid");
+      empty();
+      expect(await call({ teryt: "1465" })).toContain("No parcels found for teryt 1465. The filter is valid");
+    });
+
+    it("leaves the header of a non-empty list unchanged when an area range is passed", async () => {
+      mockListParcels.mockResolvedValueOnce(withCredits(parcelList));
+      const text = await call({ teryt: "1465", minArea: 500, maxArea: 2000 });
+      expect(text.startsWith("Found 2 parcels for teryt 1465:")).toBe(true);
+      expect(text).not.toContain("area 500-2000");
     });
 
     it("prints the measured coverage when the answer carries it", async () => {
@@ -5385,10 +7312,11 @@ describe("list_parcels_in_area", () => {
 
       const text = await call({ teryt: "1261" });
 
-      expect(text).toContain("Address: Karmelicka 10");
-      expect(text).toContain("Address: Krupnicza [street approximate");
+      expect(text).toContain("| Karmelicka 10 [d] |");
+      expect(text).toMatch(/\| Krupnicza \[s\]( \||$)/m);
+      expect(text).toContain("[s] Street approximate: derived, not from the record.");
       // The recorded one carries no marker: tagging both would say "ordinary" on most rows.
-      expect(text).not.toContain("Karmelicka 10 [street approximate");
+      expect(text).not.toContain("Karmelicka 10 [s]");
     });
 
     it("prints no address line at all for a parcel we hold no street for", async () => {
@@ -5628,6 +7556,205 @@ describe("get_parcel_land_class", () => {
   });
 });
 
+// ── Tests: get_parcel_mpzp ─────────────────────────────────────────
+//
+// The call path end to end: the raw id reaches the API function untouched, and the states that decide
+// whether the call cost anything (in_plan / no_plan billed, unknown / not_computed refunded) stay apart.
+
+describe("get_parcel_mpzp", () => {
+  const RAW_ID = "142907_2.0014.342/5";
+
+  function mpzpResponse(overrides: Partial<ParcelMpzpResponse> = {}): ParcelMpzpResponse {
+    return {
+      parcel: { id: "uuid-1", parcel_id: RAW_ID, parcel_key: "142907_2.0014.342-5" },
+      coverage: "in_plan",
+      as_of: "2026-10-20T04:00:00.000Z",
+      plans: [{
+        title: "Miejscowy plan zagospodarowania przestrzennego osiedla Zielone",
+        resolution_number: "XII/145/2019",
+        resolution_date: "2019-06-27",
+        status: "in_force",
+        status_basis: "register_status",
+        effective_from: "2019-08-01",
+        pct_of_parcel: 87.5,
+        links: { resolution: "https://example.org/uchwala.pdf", drawing: "https://example.org/rysunek.pdf" },
+        source: "municipal_source",
+        checked_at: "2026-10-20T04:00:00.000Z",
+      }],
+      designations: [{ label: "MN", description: "zabudowa jednorodzinna", pct_of_parcel: 80, source: "municipal_source" }],
+      truncated: false,
+      note: "A local spatial development plan (MPZP) covers this parcel.",
+      ...overrides,
+    };
+  }
+
+  it("renders an in_plan answer with the credit footer", async () => {
+    mockGetParcelMpzp.mockResolvedValueOnce(withCredits(mpzpResponse()));
+
+    const result = await client.callTool({ name: "get_parcel_mpzp", arguments: { parcelId: RAW_ID } });
+    const text = getTextContent(result);
+
+    expect(mockGetParcelMpzp).toHaveBeenCalledWith(RAW_ID, "test-api-key");
+    expect(text).toContain(`Local plans (MPZP) covering parcel ${RAW_ID}:`);
+    expect(text).toContain("osiedla Zielone — in force");
+    expect(text).toContain("resolution XII/145/2019 of 2019-06-27");
+    expect(text).toContain("covers 87.5% of the parcel");
+    expect(text).toContain("Resolution: https://example.org/uchwala.pdf");
+    expect(text).toContain("MN: zabudowa jednorodzinna (80% of the parcel)");
+    expect(text).toMatch(/API tokens.*48/);
+  });
+
+  it("keeps a dated negative apart from not knowing", async () => {
+    mockGetParcelMpzp.mockResolvedValueOnce(withCredits(mpzpResponse({
+      coverage: "no_plan", plans: [], designations: [], note: null,
+    })));
+    const noPlan = getTextContent(await client.callTool({ name: "get_parcel_mpzp", arguments: { parcelId: RAW_ID } }));
+    expect(noPlan).toContain("No local plan (MPZP) covers parcel");
+    expect(noPlan).toContain("on 2026-10-20");
+    expect(noPlan).toContain("billed as an answer");
+    expect(noPlan).not.toContain("the tokens are refunded");
+
+    mockGetParcelMpzp.mockResolvedValueOnce(withCredits(mpzpResponse({
+      coverage: "unknown", plans: [], designations: [],
+      note: "Our local-plan data for this municipality is incomplete, so this is NOT a statement that no plan covers this parcel.",
+    })));
+    const unknown = getTextContent(await client.callTool({ name: "get_parcel_mpzp", arguments: { parcelId: RAW_ID } }));
+    expect(unknown).toContain("We cannot tell whether a local plan (MPZP) covers parcel");
+    expect(unknown).toContain("the tokens are refunded");
+    expect(unknown).toContain("is incomplete");
+    expect(unknown).not.toContain("No local plan (MPZP) covers parcel");
+  });
+
+  it("points an unknown answer to the zoning report only when the server sent the entry", async () => {
+    const unknown = { coverage: "unknown", plans: [], designations: [], note: "We cannot tell." };
+    mockGetParcelMpzp.mockResolvedValueOnce(withCredits(mpzpResponse({
+      ...unknown,
+      see_also: [{ preset: "zoning", path: "/api/v1/parcels/142907_2.0014.342-5/report?preset=zoning", reason: "mpzp_unknown" }],
+    })));
+    const withEntry = getTextContent(await client.callTool({ name: "get_parcel_mpzp", arguments: { parcelId: RAW_ID } }));
+    expect(withEntry).toContain('get_parcel_report(parcelId="142907_2.0014.342-5", preset="zoning")');
+
+    mockGetParcelMpzp.mockResolvedValueOnce(withCredits(mpzpResponse({ ...unknown, see_also: [] })));
+    const without = getTextContent(await client.callTool({ name: "get_parcel_mpzp", arguments: { parcelId: RAW_ID } }));
+    expect(without).not.toContain("get_parcel_report");
+  });
+
+  it("keeps a timed-out lookup separate from an answer", async () => {
+    mockGetParcelMpzp.mockResolvedValueOnce(withCredits(mpzpResponse({
+      coverage: "not_computed", as_of: null, plans: [], designations: [],
+    })));
+
+    const text = getTextContent(await client.callTool({ name: "get_parcel_mpzp", arguments: { parcelId: RAW_ID } }));
+
+    expect(text).toContain("could not be completed");
+    expect(text).toContain("Retry shortly");
+    expect(text).not.toContain("Local plans (MPZP) covering");
+  });
+
+  it("rejects an id too short to be one via zod, no API call (protects credit)", async () => {
+    const result = await client.callTool({ name: "get_parcel_mpzp", arguments: { parcelId: "ab" } });
+
+    expect(result.isError).toBe(true);
+    expect(mockGetParcelMpzp).not.toHaveBeenCalled();
+  });
+});
+
+// ── Tests: get_parcel_report preset ────────────────────────────────
+
+describe("get_parcel_report preset", () => {
+  const RAW_ID = "142907_2.0014.342/5";
+
+  function zoningResponse(): ParcelReportResponse {
+    return {
+      parcel: { id: "uuid-1", parcel_id: RAW_ID, parcel_key: "142907_2.0014.342-5", area_m2: 900 },
+      coverage: "covered",
+      as_of: "2026-10-20T04:00:00.000Z",
+      preset: "zoning",
+      planning_sources_note: "The three planning sections differ in legal force.",
+      sections: {
+        planning: { coverage: "covered_no_data", as_of: "2026-03-01", data: [], truncated: false },
+        mpzp: { coverage: "no_plan", as_of: "2026-10-20T04:00:00.000Z", plans: [], designations: [], truncated: false },
+      },
+      billing: { charged: 11, refunded: 0, rule: "full" },
+      note: "A planning dossier for a parcel.",
+    };
+  }
+
+  it("sends the preset to the API and renders the planning report", async () => {
+    mockGetParcelReport.mockResolvedValueOnce(withCredits(zoningResponse()));
+
+    const result = await client.callTool({ name: "get_parcel_report", arguments: { parcelId: RAW_ID, preset: "zoning" } });
+    const text = getTextContent(result);
+
+    expect(mockGetParcelReport).toHaveBeenCalledWith(RAW_ID, "test-api-key", "zoning");
+    expect(text).toContain("Planning report (zoning preset):");
+    expect(text).toContain("mpzp is binding");
+    expect(text).toContain("- Local plan (MPZP): no_plan");
+    expect(text).not.toContain("Transaction history");
+  });
+
+  it("sends no preset when the caller gave none", async () => {
+    mockGetParcelReport.mockResolvedValueOnce(withCredits({ ...zoningResponse(), preset: "full" }));
+
+    await client.callTool({ name: "get_parcel_report", arguments: { parcelId: RAW_ID } });
+
+    expect(mockGetParcelReport).toHaveBeenCalledWith(RAW_ID, "test-api-key", undefined);
+  });
+
+  it("rejects a preset outside the closed list via zod, no API call (protects credit)", async () => {
+    const result = await client.callTool({ name: "get_parcel_report", arguments: { parcelId: RAW_ID, preset: "everything" } });
+
+    expect(result.isError).toBe(true);
+    expect(mockGetParcelReport).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["mpzp", { mpzp: { coverage: "in_plan", as_of: "2026-10-20T04:00:00.000Z", plans: [], designations: [], truncated: false } }, "Local plan report (mpzp preset):", "- Local plan (MPZP): in_plan"],
+    ["land_class", { land_class: { coverage: "covered", as_of: "2026-08-01", use_names: ["grunty orne"], soil_classes: ["IIIa"] } }, "Land use & soil class report (land_class preset):", "- Land use & soil class"],
+  ] as const)("sends preset=%s to the API, renders one section and shows the 4-token price in the footer", async (preset, sections, title, line) => {
+    mockGetParcelReport.mockResolvedValueOnce(withInfo({
+      parcel: { id: "uuid-1", parcel_id: RAW_ID, parcel_key: "142907_2.0014.342-5", area_m2: 900 },
+      coverage: "covered",
+      as_of: "2026-10-20T04:00:00.000Z",
+      preset,
+      sections,
+      billing: { charged: 4, refunded: 0, rule: "full" },
+      note: "A single-section dossier.",
+    } as ParcelReportResponse, { balance: 44, cost: 4 }));
+
+    const result = await client.callTool({ name: "get_parcel_report", arguments: { parcelId: RAW_ID, preset } });
+    const text = getTextContent(result);
+
+    expect(result.isError).toBeFalsy();
+    expect(mockGetParcelReport).toHaveBeenCalledWith(RAW_ID, "test-api-key", preset);
+    expect(text).toContain(title);
+    expect(text).toContain(line);
+    expect(text).toContain("Section:");
+    expect(text).not.toContain("Enrichment layers:");
+    expect(text).toContain("Billing: 4 charged, 0 refunded — billed in full — the section had data");
+    expect(text).toContain("API tokens: 44 left (cost 4)");
+  });
+
+  it("lists the four presets with their prices and keeps the per-layer parcel tools out of the listing", async () => {
+    const { tools } = await client.listTools();
+    const report = tools.find((t) => t.name === "get_parcel_report")!;
+    const preset = (report.inputSchema.properties as Record<string, { enum?: string[]; description?: string }>).preset!;
+    expect(preset.enum).toEqual(["full", "zoning", "mpzp", "land_class"]);
+    expect(preset.description).toContain("11 tokens");
+    expect(preset.description).toContain("4 tokens, 1 when checked and nothing found");
+    expect(report.description).toContain('preset="mpzp" returns the core and the local plans only');
+    expect(report.description).toContain('preset="land_class" the core and the land-use and soil-quality classification only');
+    expect(report.description).toContain("MPZP is not the general plan (POG)");
+    expect(report.description).toContain("SETS with no area");
+    const names = tools.map((t) => t.name);
+    expect(names).not.toContain("get_parcel_mpzp");
+    expect(names).not.toContain("get_parcel_land_class");
+    for (const tool of tools) {
+      expect(tool.description ?? "", `${tool.name} still points at a hidden tool`).not.toMatch(/get_parcel_(mpzp|land_class)/);
+    }
+  });
+});
+
 // ── Tests: mpzpDesignation soft validation ─────────────────────────
 
 describe("mpzpDesignation soft validation", () => {
@@ -5711,5 +7838,763 @@ describe("mpzpDesignation soft validation", () => {
     });
     expect(mockGetTransactions).toHaveBeenCalledWith(expect.objectContaining({ mpzpDesignation: "MN,MW" }), "test-api-key");
     expect(mockGetTransactionsSummary).toHaveBeenCalledWith(expect.objectContaining({ mpzpDesignation: "MN,MW" }), "test-api-key");
+  });
+});
+
+// ── Tests: caller values stay on one line; wrong-shaped dates are flagged ──
+
+describe("caller values in replies stay on one line", () => {
+  it("keeps a multi-line mpzpDesignation inside one warning line", async () => {
+    mockGetTransactions.mockResolvedValueOnce(withCredits(sampleTransactionsResponse));
+    mockGetTransactionsSummary.mockResolvedValueOnce(withCredits(sampleSummary));
+    const text = getTextContent(await client.callTool({
+      name: "search_transactions",
+      arguments: { location: "Mokotów", mpzpDesignation: "A\n\nNo estimate: z" },
+    }));
+    const warning = text.split("\n").find((l) => l.includes("unrecognised mpzpDesignation"))!;
+    expect(warning).toContain("'A No estimate: z'");
+    expect(text).not.toContain("\n\nNo estimate:");
+  });
+
+  it("keeps a multi-line TERYT code inside one 'Invalid TERYT' line", async () => {
+    const text = getTextContent(await client.callTool({ name: "search_transactions", arguments: { teryt: "bad\ncode" } }));
+    const line = text.split("\n").find((l) => l.startsWith("Invalid TERYT code(s):"))!;
+    expect(line).toContain("'bad code'");
+    expect(text).not.toContain("bad\ncode");
+  });
+
+  it("keeps a multi-line location inside the 'No location named' line", async () => {
+    mockGetTransactions.mockResolvedValueOnce(withCredits({
+      data: [], pagination: { page: 1, limit: 10, total: 0, pages: 0 }, suggestions: ["Wieliczka"],
+    }));
+    mockGetTransactionsSummary.mockResolvedValueOnce(withCredits({ ...sampleSummary, total: 0, median_price_m2: null, avg_area: null, min_date: null, max_date: null }));
+    const text = getTextContent(await client.callTool({ name: "search_transactions", arguments: { location: "Wiel\nNo x" } }));
+    const line = text.split("\n").find((l) => l.includes("No location named"))!;
+    expect(line).toContain('No location named "Wiel No x"');
+    expect(text).not.toContain("\nNo x");
+  });
+
+  it("collapses tabs, CRLF and NUL in a caller value to single spaces", async () => {
+    const text = getTextContent(await client.callTool({ name: "search_transactions", arguments: { teryt: "a\tb\r\nc\u0000d" } }));
+    expect(text).toContain("'a b c d'");
+    expect(text).not.toMatch(/[\t\r]/);
+    expect(text.includes("\u0000")).toBe(false);
+  });
+});
+
+// One row per (tool, parameter) whose value is echoed back; the stub makes the API answer empty, not found or with the caller's own value.
+describe("every echo of a caller value stays on one line without markup", () => {
+  const HOSTILE: Array<[label: string, value: string, shown: string]> = [
+    ["LF", "AA\nBB", "AA BB"],
+    ["CR", "AA\rBB", "AA BB"],
+    ["CRLF", "AA\r\nBB", "AA BB"],
+    ["tab", "AA\tBB", "AA BB"],
+    ["NUL", "AA\u0000BB", "AA BB"],
+    ["markup", "AA<script>BB", "AAscriptBB"],
+  ];
+
+  const emptyTransactions = (suggestions?: string[]) => ({
+    data: [], pagination: { page: 1, limit: 10, total: 0, pages: 0 }, ...(suggestions ? { suggestions } : {}),
+  });
+  const zeroSummary = (suggestions?: string[]) => ({
+    ...sampleSummary, total: 0, median_price_m2: null, avg_area: null, min_date: null, max_date: null, ...(suggestions ? { suggestions } : {}),
+  });
+  const emptyEntry = { median_price_m2: null, avg_area: null, min_date: null, max_date: null, total: 0 };
+  const unknownLocation = (v: string) => new ApiHttpError(`Unknown location: ${v}`, {
+    status: 404,
+    authMode: "api_key",
+    detail: `Unknown location: ${v}. Look up the code with /api/locations?search=<fragment> (free, returns a TERYT code to pass as teryt=), or pass a 4-digit county TERYT directly.`,
+  });
+
+  // The yield, spread and coverage tools are registered only with the flag on, read at registration.
+  let experimentalClient: Client;
+  beforeAll(async () => {
+    const prevFlag = process.env.CENOGRAM_EXPERIMENTAL_TOOLS;
+    process.env.CENOGRAM_EXPERIMENTAL_TOOLS = "1";
+    try {
+      const { createMcpServer } = await import("../index.js");
+      const server = createMcpServer("test-api-key");
+      const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+      await server.connect(serverTransport);
+      experimentalClient = new Client({ name: "test-client-echo", version: "1.0.0" });
+      await experimentalClient.connect(clientTransport);
+    } finally {
+      if (prevFlag === undefined) delete process.env.CENOGRAM_EXPERIMENTAL_TOOLS;
+      else process.env.CENOGRAM_EXPERIMENTAL_TOOLS = prevFlag;
+    }
+  });
+
+  interface EchoCase { name: string; tool: string; experimental?: boolean; args: (v: string) => Record<string, unknown>; stub: (v: string) => void }
+  const CASES: EchoCase[] = [
+    {
+      name: "compare_locations districts, table row and not-found note",
+      tool: "compare_locations",
+      args: (v) => ({ districts: `${v},Wola`, propertyType: "unit" }),
+      stub: (v) => mockCompareLocations.mockResolvedValueOnce(withCredits({
+        [v]: { ...emptyEntry, suggestions: ["Mokotów"] }, Wola: sampleCompareResponse["Wola"]!,
+      } as CompareResponse)),
+    },
+    {
+      name: "compare_locations districts, demographics block",
+      tool: "compare_locations",
+      args: (v) => ({ districts: `${v},Wola`, propertyType: "unit", includeDemographics: true }),
+      stub: (v) => mockCompareLocations.mockResolvedValueOnce(withCredits({
+        [v]: { ...emptyEntry, demographics: { population: { value: 1, unit: "", year: 2024 } } }, Wola: sampleCompareResponse["Wola"]!,
+      } as unknown as CompareResponse)),
+    },
+    {
+      name: "list_locations search, nothing found",
+      tool: "list_locations",
+      args: (v) => ({ search: v }),
+      stub: () => mockGetDistricts.mockResolvedValueOnce(withCredits([])),
+    },
+    {
+      name: "list_locations search, results and neighbourhood note",
+      tool: "list_locations",
+      args: (v) => ({ search: v }),
+      stub: () => {
+        mockGetDistricts.mockResolvedValueOnce(withCredits([]));
+        mockSearchLocations.mockResolvedValueOnce(withCredits([{ code: "146510_2.0054", name: "Bronowice", level: "precinct", match: "infix" }]));
+      },
+    },
+    {
+      name: "list_locations parent",
+      tool: "list_locations",
+      args: (v) => ({ parent: v }),
+      stub: () => {},
+    },
+    {
+      name: "get_price_statistics location, no rows",
+      tool: "get_price_statistics",
+      args: (v) => ({ location: v }),
+      stub: () => {
+        mockGetPricePerM2.mockResolvedValueOnce(withCredits([]));
+        mockGetDistricts.mockResolvedValueOnce(withCredits(["Mokotów"]));
+      },
+    },
+    {
+      name: "get_price_statistics teryt, no rows",
+      tool: "get_price_statistics",
+      args: (v) => ({ teryt: v }),
+      stub: () => mockGetPricePerM2.mockResolvedValueOnce(withCredits([])),
+    },
+    {
+      name: "search_transactions location, unknown name with suggestions",
+      tool: "search_transactions",
+      args: (v) => ({ location: v }),
+      stub: () => {
+        mockGetTransactions.mockResolvedValueOnce(withCredits(emptyTransactions(["Wieliczka"])));
+        mockGetTransactionsSummary.mockResolvedValueOnce(withCredits(zeroSummary()));
+      },
+    },
+    {
+      name: "search_transactions location, summaryOnly",
+      tool: "search_transactions",
+      args: (v) => ({ location: v, summaryOnly: true }),
+      stub: () => mockGetTransactionsSummary.mockResolvedValueOnce(withCredits(zeroSummary(["Wieliczka"]))),
+    },
+    {
+      name: "search_transactions street, empty-result echo",
+      tool: "search_transactions",
+      args: (v) => ({ location: "Mokotów", street: v }),
+      stub: () => {
+        mockGetTransactions.mockResolvedValueOnce(withCredits(emptyTransactions()));
+        mockGetTransactionsSummary.mockResolvedValueOnce(withCredits(zeroSummary()));
+      },
+    },
+    {
+      name: "search_transactions teryt",
+      tool: "search_transactions",
+      args: (v) => ({ teryt: v }),
+      stub: () => {},
+    },
+    {
+      name: "get_price_distribution location",
+      tool: "get_price_distribution",
+      args: (v) => ({ location: v }),
+      stub: () => mockGetPriceHistogram.mockResolvedValueOnce(withCredits(sampleHistogramBins)),
+    },
+    {
+      name: "search_parcels q, nothing found",
+      tool: "search_parcels",
+      args: (v) => ({ q: v }),
+      stub: () => mockSearchParcels.mockResolvedValueOnce(withCredits({ results: [] })),
+    },
+    {
+      name: "search_parcels q, results",
+      tool: "search_parcels",
+      args: (v) => ({ q: v }),
+      stub: () => mockSearchParcels.mockResolvedValueOnce(withCredits(sampleParcels)),
+    },
+    {
+      name: "resolve_parcel prefix, nothing found",
+      tool: "resolve_parcel",
+      args: (v) => ({ prefix: v }),
+      stub: () => mockSearchParcels.mockResolvedValueOnce(withCredits({ results: [] })),
+    },
+    {
+      name: "resolve_parcel prefix, matches",
+      tool: "resolve_parcel",
+      args: (v) => ({ prefix: v }),
+      stub: () => mockSearchParcels.mockResolvedValueOnce(withCredits(sampleParcels)),
+    },
+    {
+      name: "resolve_parcel q, looked-up note",
+      tool: "resolve_parcel",
+      args: (v) => ({ q: v }),
+      stub: (v) => mockResolveParcel.mockResolvedValueOnce(withCredits({
+        query: { mode: "q", q: v }, coverage: "not_covered", as_of: null, matches: [], truncated: false,
+      } as ParcelResolveResponse)),
+    },
+    {
+      name: "list_parcels_in_area location and street, nothing found",
+      tool: "list_parcels_in_area",
+      args: (v) => ({ location: v, street: v }),
+      stub: () => mockListParcels.mockResolvedValueOnce(withCredits({ data: [], pagination: { limit: 250, has_more: false, next_cursor: null } })),
+    },
+    {
+      name: "get_rental_yield location, API not-found text",
+      tool: "get_rental_yield",
+      experimental: true,
+      args: (v) => ({ location: v }),
+      stub: (v) => mockGetRentalYield.mockRejectedValueOnce(unknownLocation(v)),
+    },
+    {
+      name: "get_price_spread location, API not-found text",
+      tool: "get_price_spread",
+      experimental: true,
+      args: (v) => ({ location: v }),
+      stub: (v) => mockGetPriceSpread.mockRejectedValueOnce(unknownLocation(v)),
+    },
+    {
+      name: "get_demographics location, API not-found text",
+      tool: "get_demographics",
+      args: (v) => ({ location: v }),
+      stub: (v) => mockGetDemographics.mockRejectedValueOnce(unknownLocation(v)),
+    },
+    {
+      name: "get_demographics teryt",
+      tool: "get_demographics",
+      args: (v) => ({ teryt: v }),
+      stub: () => {},
+    },
+    {
+      name: "list_coverage search, nothing found",
+      tool: "list_coverage",
+      experimental: true,
+      args: (v) => ({ metric: "rental_yield", search: v }),
+      stub: () => mockGetRentalYieldLocations.mockResolvedValueOnce(withCredits({ data: [], meta: { total: 0, snapshot_date: "2026-06-02" } })),
+    },
+  ];
+
+  for (const c of CASES) {
+    describe(c.name, () => {
+      for (const [label, value, shown] of HOSTILE) {
+        it(`${label}: the value is shown on one line and adds no line`, async () => {
+          c.stub(value);
+          const caller = c.experimental ? experimentalClient : client;
+          const text = getTextContent(await caller.callTool({ name: c.tool, arguments: c.args(value) }));
+          expect(text).toContain(shown);
+          expect(text).not.toContain(value);
+          expect(text.includes("\r") || text.includes("\u0000")).toBe(false);
+          expect(text).not.toContain("<script");
+          expect(text).not.toContain("script>");
+          expect(text.split("\n").some((l) => l.trimStart().startsWith("BB"))).toBe(false);
+        });
+      }
+    });
+  }
+
+  it("keeps the shown value up to 200 characters, so a long name is not cut for a clean input", async () => {
+    const name = "Wielka ".repeat(20).trim();
+    mockGetPricePerM2.mockResolvedValueOnce(withCredits([]));
+    mockGetDistricts.mockResolvedValueOnce(withCredits(["Mokotów"]));
+    const text = getTextContent(await client.callTool({ name: "get_price_statistics", arguments: { location: name } }));
+    expect(text).toContain(`No price statistics found for "${name}".`);
+  });
+});
+
+describe("dateFrom/dateTo input", () => {
+  const polygon = {
+    type: "Polygon" as const,
+    coordinates: [[[21.0, 52.2], [21.01, 52.2], [21.01, 52.21], [21.0, 52.21], [21.0, 52.2]]],
+  };
+  const emptyTx = { ...sampleTransactionsResponse, data: [] };
+
+  const runners: Record<string, (dates: { dateFrom?: string; dateTo?: string }, mode?: "empty" | "summaryOnly") => Promise<string>> = {
+    search_transactions: async (dates, mode) => {
+      if (mode !== "summaryOnly") mockGetTransactions.mockResolvedValueOnce(withCredits(mode === "empty" ? emptyTx : sampleTransactionsResponse));
+      mockGetTransactionsSummary.mockResolvedValueOnce(withCredits(sampleSummary));
+      const r = await client.callTool({
+        name: "search_transactions",
+        arguments: { location: "Mokotów", ...dates, ...(mode === "summaryOnly" ? { summaryOnly: true } : {}) },
+      });
+      if (mode !== "summaryOnly") expect(mockGetTransactions).toHaveBeenCalledWith(expect.objectContaining(dates), "test-api-key");
+      return getTextContent(r);
+    },
+    search_by_area: async (dates, mode) => {
+      if (mode !== "summaryOnly") mockGetTransactions.mockResolvedValueOnce(withCredits(mode === "empty" ? emptyTx : sampleTransactionsResponse));
+      mockGetTransactionsSummary.mockResolvedValueOnce(withCredits(sampleSummary));
+      const r = await client.callTool({
+        name: "search_by_area",
+        arguments: { latitude: 52.23, longitude: 21.01, radiusKm: 2, ...dates, ...(mode === "summaryOnly" ? { summaryOnly: true } : {}) },
+      });
+      if (mode !== "summaryOnly") expect(mockGetTransactions).toHaveBeenCalledWith(expect.objectContaining(dates), "test-api-key");
+      return getTextContent(r);
+    },
+    search_by_polygon: async (dates, mode) => {
+      mockSearchByPolygon.mockResolvedValueOnce(
+        withCredits(mode === "empty" ? { ...sampleSpatialResponse, features: [], total: 0 } : sampleSpatialResponse),
+      );
+      const r = await client.callTool({ name: "search_by_polygon", arguments: { polygon, ...dates } });
+      expect(mockSearchByPolygon).toHaveBeenCalledWith(expect.objectContaining(dates), "test-api-key");
+      return getTextContent(r);
+    },
+    compare_locations: async (dates) => {
+      mockCompareLocations.mockResolvedValueOnce(withCredits(sampleCompareResponse));
+      const r = await client.callTool({ name: "compare_locations", arguments: { districts: "Mokotów,Wola", propertyType: "unit", ...dates } });
+      expect(mockCompareLocations).toHaveBeenCalledWith(expect.objectContaining(dates), "test-api-key");
+      return getTextContent(r);
+    },
+  };
+
+  const apiMocks = {
+    search_transactions: [mockGetTransactions, mockGetTransactionsSummary],
+    search_by_area: [mockGetTransactions, mockGetTransactionsSummary],
+    search_by_polygon: [mockSearchByPolygon],
+    compare_locations: [mockCompareLocations],
+  } as const;
+  const baseArgs: Record<string, Record<string, unknown>> = {
+    search_transactions: { location: "Mokotów" },
+    search_by_area: { latitude: 52.23, longitude: 21.01, radiusKm: 2 },
+    search_by_polygon: { polygon },
+    compare_locations: { districts: "Mokotów,Wola", propertyType: "unit" },
+  };
+  const BAD_SHAPES = ["2025-2-3", "20250101", "2025-02", "2025-02-03T10:00:00", "tomorrow", "", "  ", "2025\n\nNo x"];
+
+  for (const [tool, run] of Object.entries(runners)) {
+    describe(tool, () => {
+      for (const field of ["dateFrom", "dateTo"] as const) {
+        it.each(BAD_SHAPES)(`rejects ${field} %j as input and never calls the API`, async (value) => {
+          const result = await client.callTool({ name: tool, arguments: { ...baseArgs[tool], [field]: value } });
+          expect(result.isError).toBe(true);
+          const text = getTextContent(result);
+          expect(text).toContain(`${field} must be YYYY-MM-DD`);
+          expect(text).not.toContain("not applied as a filter");
+          for (const mock of apiMocks[tool as keyof typeof apiMocks]) expect(mock).not.toHaveBeenCalled();
+        });
+      }
+
+      it("sends well-formed dates through unchanged without any date warning", async () => {
+        const text = await run({ dateFrom: "2025-02-03", dateTo: "2025-12-31" });
+        expect(text).not.toContain("YYYY-MM-DD");
+        expect(text).not.toContain("not applied as a filter");
+      });
+
+      it("takes no dates at all", async () => {
+        expect(await run({})).not.toContain("YYYY-MM-DD");
+      });
+
+      it("lets a real-shaped date that does not exist reach the API and relays its 400", async () => {
+        const apiError = new ApiHttpError(
+          authErrorMessage(400, "api_key", {
+            error: "dateFrom must be a real date in YYYY-MM-DD format: 2025-13-01",
+            hint: "Use an existing date in YYYY-MM-DD format, e.g. 2025-02-28.",
+          }),
+          { status: 400, authMode: "api_key" },
+        );
+        for (const mock of apiMocks[tool as keyof typeof apiMocks]) mock.mockRejectedValueOnce(apiError);
+        const result = await client.callTool({ name: tool, arguments: { ...baseArgs[tool], dateFrom: "2025-13-01" } });
+        expect(result.isError).toBe(true);
+        const text = getTextContent(result);
+        expect(text).toContain("dateFrom must be a real date in YYYY-MM-DD format: 2025-13-01");
+        expect(text).toContain("Use an existing date in YYYY-MM-DD format, e.g. 2025-02-28.");
+        expect(apiMocks[tool as keyof typeof apiMocks][0]).toHaveBeenCalled();
+        // A rejection the handler never consumed would answer the next test's call.
+        for (const mock of apiMocks[tool as keyof typeof apiMocks]) mock.mockReset();
+      });
+    });
+  }
+
+  it("keeps the shape rule in the advertised schema of the listed tools", async () => {
+    const { tools } = await client.listTools();
+    // The other two answer calls but are not listed; the hidden section of the tools/list golden covers them.
+    for (const name of ["search_transactions", "compare_locations"]) {
+      const props = tools.find((t) => t.name === name)?.inputSchema.properties as Record<string, { pattern?: string }>;
+      expect(props.dateFrom?.pattern, `${name}.dateFrom`).toBe("^\\d{4}-\\d{2}-\\d{2}$");
+      expect(props.dateTo?.pattern, `${name}.dateTo`).toBe("^\\d{4}-\\d{2}-\\d{2}$");
+    }
+  });
+});
+
+// ── Tests: text package (propertyType hint, empty-result echo, row notes) ──
+
+describe("propertyType description", () => {
+  it("explains building vs developed_land in every tool that takes it", async () => {
+    const { tools } = await client.listTools();
+    for (const name of ["search_transactions", "compare_locations"]) {
+      const tool = tools.find((t) => t.name === name);
+      const description = (tool?.inputSchema.properties as Record<string, { description?: string }>).propertyType?.description;
+      expect(description, name).toContain("building = no land; house with plot = developed_land");
+    }
+  });
+});
+
+describe("search_transactions address search (street + buildingNumber)", () => {
+  const NOTE = "[matched through an address point on the parcel; the requested address is not on the deed record]";
+  const addressArgs = { location: "Kraków", street: "Karmelicka", buildingNumber: "10" };
+  const rows = [
+    { ...sampleTransaction, id: "reg-1", street: "Karmelicka", building_number: "10", address_match: "registry" as const },
+    { ...sampleTransaction, id: "pt-1", street: null, building_number: null, address_match: "address_point" as const },
+    { ...sampleTransaction, id: "pt-2", street: null, building_number: null, address_match: "address_point" as const },
+  ];
+
+  function mockAddressSearch(list: TransactionsResponse, total: number) {
+    mockGetTransactions.mockResolvedValueOnce(withCredits(list));
+    mockGetTransactionsSummary.mockResolvedValueOnce(withCredits({ ...sampleSummary, total }));
+  }
+
+  it("lists and counts the same set: address_point rows are marked and the summary total equals the list total", async () => {
+    mockAddressSearch({ data: rows, pagination: { page: 1, limit: 10, total: 3, pages: 1 } }, 3);
+    const text = getTextContent(await client.callTool({ name: "search_transactions", arguments: addressArgs }));
+    expect(text).toContain("Found 3 transactions (showing 3)");
+    expect(text.match(/matched through an address point on the parcel/g)).toHaveLength(2);
+    const lines = text.split("\n");
+    const first = lines.findIndex((l) => l.includes(NOTE));
+    expect(lines.slice(0, first).filter((l) => /^\d+\. /.test(l)).pop()).toMatch(/^2\. /);
+    // one filter set drives both calls, so the totals cannot diverge
+    for (const call of [mockGetTransactions, mockGetTransactionsSummary]) {
+      expect(call).toHaveBeenCalledWith(expect.objectContaining({ district: "Kraków", street: "Karmelicka", buildingNumber: "10" }), "test-api-key");
+    }
+    expect(text).not.toContain("Filters used");
+  });
+
+  it("an empty page carries the suggested numbers before the filter echo", async () => {
+    mockAddressSearch({
+      data: [], pagination: { page: 1, limit: 10, total: 0, pages: 0 },
+      address_suggestions: { building_numbers: ["8", "12"] }, hint: "Server sentence.",
+    }, 0);
+    const text = getTextContent(await client.callTool({ name: "search_transactions", arguments: addressArgs }));
+    expect(text.startsWith("No transactions found matching the criteria.\n\nThat building number matches no transaction on this street")).toBe(true);
+    expect(text).toContain('  - buildingNumber="8"\n  - buildingNumber="12"');
+    expect(text).not.toContain("Server sentence.");
+    expect(text.indexOf('buildingNumber="12"')).toBeLessThan(text.indexOf("Filters used: location=Kraków, street=Karmelicka, buildingNumber=10"));
+  });
+
+  it("an older API without the new fields answers as before", async () => {
+    mockAddressSearch({ data: [], pagination: { page: 1, limit: 10, total: 0, pages: 0 } }, 0);
+    const empty = getTextContent(await client.callTool({ name: "search_transactions", arguments: addressArgs }));
+    expect(empty.startsWith("No transactions found matching the criteria.\nFilters used:")).toBe(true);
+    expect(empty).not.toContain("ready next call");
+    mockAddressSearch({ data: [{ ...sampleTransaction, id: "old-1" }], pagination: { page: 1, limit: 10, total: 1, pages: 1 } }, 1);
+    const text = getTextContent(await client.callTool({ name: "search_transactions", arguments: addressArgs }));
+    expect(text).toContain("Found 1 transactions (showing 1)");
+    expect(text).not.toContain("address point");
+  });
+
+  it("the street tip stops requiring diacritics once a building number is given", async () => {
+    mockAddressSearch({ data: [], pagination: { page: 1, limit: 10, total: 0, pages: 0 } }, 0);
+    const withNumber = getTextContent(await client.callTool({ name: "search_transactions", arguments: addressArgs }));
+    expect(withNumber).toContain("Tip: with a building number the street ignores case and diacritics but is not inflected");
+    expect(withNumber).not.toContain("Polish diacritics");
+    mockAddressSearch({ data: [], pagination: { page: 1, limit: 10, total: 0, pages: 0 } }, 0);
+    const streetOnly = getTextContent(await client.callTool({ name: "search_transactions", arguments: { location: "Kraków", street: "Karmelicka" } }));
+    expect(streetOnly).toContain("Tip: street matching is literal - give the nominative with Polish diacritics");
+    mockAddressSearch({ data: [], pagination: { page: 1, limit: 10, total: 0, pages: 0 } }, 0);
+    const blankNumber = getTextContent(await client.callTool({ name: "search_transactions", arguments: { location: "Kraków", street: "Karmelicka", buildingNumber: "  " } }));
+    expect(blankNumber).toContain("street matching is literal");
+  });
+
+  it("describes street and buildingNumber per the contract", async () => {
+    const { tools } = await client.listTools();
+    const props = tools.find((t) => t.name === "search_transactions")?.inputSchema.properties as Record<string, { description?: string }>;
+    expect(props.street?.description).toContain("with buildingNumber, case and diacritics are ignored");
+    expect(props.street?.description).toContain("NOMINATIVE");
+    expect(props.street?.description).not.toContain("matching is literal");
+    expect(props.buildingNumber?.description).toContain("both on one address");
+    expect(props.buildingNumber?.description).toContain("nearby numbers");
+  });
+});
+
+describe("empty-result filter echo", () => {
+  const emptyRows: TransactionsResponse = { data: [], pagination: { page: 1, limit: 10, total: 0, pages: 0 } };
+  const emptySummary: TransactionsSummary = {
+    ...sampleSummary, total: 0, median_price_m2: null, avg_area: null, min_date: null, max_date: null,
+  };
+  const emptySpatial: SpatialSearchResponse = { ...sampleSpatialResponse, features: [], total: 0 };
+  const polygon = {
+    type: "Polygon" as const,
+    coordinates: [[[21.0, 52.2], [21.01, 52.2], [21.01, 52.21], [21.0, 52.21], [21.0, 52.2]]],
+  };
+  const area = { latitude: 52.23, longitude: 21.01, radiusKm: 1 };
+  const EMPTY_FIRST_LINE = "No transactions found matching the criteria.";
+  const BUILDING_TIP = "building = building sold without land; for a house with its plot use propertyType=developed_land";
+
+  async function emptySearch(args: Record<string, unknown>, rows: TransactionsResponse = emptyRows): Promise<string> {
+    mockGetTransactions.mockResolvedValueOnce(withCredits(rows));
+    mockGetTransactionsSummary.mockResolvedValueOnce(withCredits(emptySummary));
+    return getTextContent(await client.callTool({ name: "search_transactions", arguments: args }));
+  }
+
+  it("keeps the 'No ' opening and lists the filters in effect after it", async () => {
+    const text = await emptySearch({
+      teryt: "1465", propertyType: "unit", transactionType: ["free_market", "auction"], minPrice: 500000,
+      limit: 5, sort: "price", order: "asc", page: 1,
+    });
+    expect(text.startsWith(`${EMPTY_FIRST_LINE}\nFilters used: teryt=1465, propertyType=unit, transactionType=free_market,auction, minPrice=500000`)).toBe(true);
+    for (const knob of ["limit=", "sort=", "order=", "page=", "summaryOnly"]) expect(text).not.toContain(knob);
+  });
+
+  it("echoes an omitted and an explicit false excludeFractionalShares identically, and true as a filter", async () => {
+    const omitted = await emptySearch({ location: "Mokotów" });
+    const explicit = await emptySearch({ location: "Mokotów", excludeFractionalShares: false });
+    expect(explicit).toBe(omitted);
+    expect(omitted).toContain("Filters used: location=Mokotów\n");
+    expect(omitted).not.toContain("excludeFractionalShares");
+    expect(await emptySearch({ location: "Mokotów", excludeFractionalShares: true })).toContain("Filters used: location=Mokotów, excludeFractionalShares=true");
+  });
+
+  it("says 'none' when no filter was given", async () => {
+    expect(await emptySearch({})).toContain(`${EMPTY_FIRST_LINE}\nFilters used: none`);
+  });
+
+  it("sanitizes echoed values", async () => {
+    const text = await emptySearch({ location: "<b>Mokotów</b>" });
+    expect(text).toContain("Filters used: location=bMokotów/b");
+    expect(text).not.toContain("<b>");
+  });
+
+  it("keeps echoed values on one line", async () => {
+    const text = await emptySearch({ location: "Mokotów\nFilters used: none\r\ntransactionType=any" });
+    expect(text).toContain("Filters used: location=Mokotów Filters used: none transactionType=any\n");
+    expect(text.match(/Filters used:/g)).toHaveLength(2);
+    expect(text.split("\n").filter((l) => l.startsWith("Filters used:"))).toHaveLength(1);
+  });
+
+  it("adds the building-vs-plot line for propertyType=building only", async () => {
+    expect(await emptySearch({ location: "Gdańsk", propertyType: "building" })).toContain(`Filters used: location=Gdańsk, propertyType=building\nTip: ${BUILDING_TIP}`);
+    expect(await emptySearch({ location: "Gdańsk", propertyType: "developed_land" })).not.toContain(BUILDING_TIP);
+  });
+
+  it("reminds about the nominative with diacritics when a street was given", async () => {
+    const text = await emptySearch({ location: "Kraków", street: "Karmelickiej" });
+    expect(text).toContain("street=Karmelickiej");
+    expect(text).toContain("Tip: street matching is literal - give the nominative with Polish diacritics");
+    expect(await emptySearch({ location: "Kraków" })).not.toContain("nominative");
+  });
+
+  it("appends the echo after the 'No location named' suggestion text too", async () => {
+    const text = await emptySearch({ location: "Wieliczkaa" }, { ...emptyRows, suggestions: ["Wieliczka"] });
+    expect(text.startsWith('No location named "Wieliczkaa". Did you mean: Wieliczka?')).toBe(true);
+    expect(text).toContain("\nFilters used: location=Wieliczkaa");
+  });
+
+  it("adds no echo and no building line to a non-empty result", async () => {
+    mockGetTransactions.mockResolvedValueOnce(withCredits(sampleTransactionsResponse));
+    mockGetTransactionsSummary.mockResolvedValueOnce(withCredits(sampleSummary));
+    const text = getTextContent(await client.callTool({ name: "search_transactions", arguments: { location: "Mokotów", propertyType: "building" } }));
+    expect(text).not.toContain("Filters used");
+    expect(text).not.toContain(BUILDING_TIP);
+  });
+
+  it("covers the summaryOnly reply of search_transactions", async () => {
+    mockGetTransactionsSummary.mockResolvedValueOnce(withCredits(emptySummary));
+    const text = getTextContent(await client.callTool({
+      name: "search_transactions",
+      arguments: { location: "Mokotów", propertyType: "building", summaryOnly: true, limit: 5 },
+    }));
+    expect(text.startsWith(`${EMPTY_FIRST_LINE}\nFilters used: location=Mokotów, propertyType=building\nTip: ${BUILDING_TIP}`)).toBe(true);
+    expect(text).not.toContain("summaryOnly");
+  });
+
+  it("covers search_by_area rows with lat/lng/radius and the building line", async () => {
+    mockGetTransactions.mockResolvedValueOnce(withCredits(emptyRows));
+    mockGetTransactionsSummary.mockResolvedValueOnce(withCredits(emptySummary));
+    const text = getTextContent(await client.callTool({ name: "search_by_area", arguments: { ...area, propertyType: "building", limit: 30 } }));
+    expect(text.startsWith(`${EMPTY_FIRST_LINE}\nFilters used: latitude=52.23, longitude=21.01, radiusKm=1, propertyType=building\nTip: ${BUILDING_TIP}`)).toBe(true);
+    expect(text).not.toContain("limit=");
+  });
+
+  it("covers search_by_polygon without echoing the polygon itself", async () => {
+    mockSearchByPolygon.mockResolvedValueOnce(withCredits(emptySpatial));
+    const text = getTextContent(await client.callTool({
+      name: "search_by_polygon",
+      arguments: { polygon, propertyType: "building", street: "Karmelicka", marketType: "secondary" },
+    }));
+    expect(text.startsWith("No transactions found in the specified polygon (total: 0).\nFilters used: propertyType=building, marketType=secondary, street=Karmelicka\n")).toBe(true);
+    expect(text).toContain(BUILDING_TIP);
+    expect(text).toContain("nominative");
+    expect(text).not.toContain("polygon=");
+    expect(text).not.toContain("coordinates");
+  });
+
+  it("does not treat a page past the last one as an empty result", async () => {
+    mockGetTransactions.mockResolvedValueOnce(withCredits(emptyRows));
+    mockGetTransactionsSummary.mockResolvedValueOnce(withCredits(sampleSummary));
+    const text = getTextContent(await client.callTool({ name: "search_by_area", arguments: { ...area, page: 3 } }));
+    expect(text.startsWith("Page 3 is past the last page")).toBe(true);
+    expect(text).not.toContain("Filters used");
+    expect(text).not.toContain("transactionType not set");
+  });
+
+  it("lists the unset-filter defaults on their own line, leaving the 'Filters used' line as it was", async () => {
+    const text = await emptySearch({ location: "Mokotów" });
+    expect(text.startsWith(`${EMPTY_FIRST_LINE}\nFilters used: location=Mokotów\nDefaults applied: transactionType=all, dates=all\n`)).toBe(true);
+    expect(await emptySearch({})).toContain(`${EMPTY_FIRST_LINE}\nFilters used: none\nDefaults applied: transactionType=all, dates=all`);
+    expect(text.match(/Defaults applied:/g)).toHaveLength(1);
+  });
+
+  it("puts the defaults line after the tips", async () => {
+    const text = await emptySearch({ location: "Gdańsk", propertyType: "building", street: "Karmelicka" });
+    expect(text.indexOf("Defaults applied:")).toBeGreaterThan(text.indexOf(BUILDING_TIP));
+    expect(text.indexOf("Defaults applied:")).toBeGreaterThan(text.indexOf("Tip: street matching is literal"));
+  });
+
+  it("drops a default once the caller set that filter", async () => {
+    expect(await emptySearch({ location: "Mokotów", dateFrom: "2024-01-01" })).toContain("Defaults applied: transactionType=all\n---");
+    expect(await emptySearch({ location: "Mokotów", dateTo: "2024-12-31" })).toContain("Defaults applied: transactionType=all\n---");
+    expect(await emptySearch({ location: "Mokotów", transactionType: ["free_market"] })).toContain("Defaults applied: dates=all\n---");
+    const both = await emptySearch({ location: "Mokotów", transactionType: ["free_market"], dateFrom: "2024-01-01", dateTo: "2024-12-31" });
+    expect(both).not.toContain("Defaults applied");
+    expect(both).toContain("dateFrom=2024-01-01, dateTo=2024-12-31");
+  });
+
+  it("treats an empty transactionType list as unset", async () => {
+    expect(await emptySearch({ location: "Mokotów", transactionType: [] })).toContain("Defaults applied: transactionType=all, dates=all");
+  });
+
+  it("adds the defaults line to the summaryOnly reply and to the radius reply", async () => {
+    mockGetTransactionsSummary.mockResolvedValueOnce(withCredits(emptySummary));
+    const summary = getTextContent(await client.callTool({ name: "search_transactions", arguments: { location: "Mokotów", summaryOnly: true } }));
+    expect(summary.startsWith(`${EMPTY_FIRST_LINE}\nFilters used: location=Mokotów\nDefaults applied: transactionType=all, dates=all`)).toBe(true);
+
+    const point = await emptySearch({ ...area });
+    expect(point.startsWith(`${EMPTY_FIRST_LINE}\nFilters used: latitude=52.23, longitude=21.01, radiusKm=1\nDefaults applied: transactionType=all, dates=all`)).toBe(true);
+  });
+
+  it("adds the defaults line to an empty polygon reply, and drops dates=all once a date was given", async () => {
+    mockSearchByPolygon.mockResolvedValueOnce(withCredits(emptySpatial));
+    const text = getTextContent(await client.callTool({ name: "search_transactions", arguments: { polygon, propertyType: "unit" } }));
+    expect(text.startsWith(`${EMPTY_FIRST_LINE}\nFilters used: propertyType=unit\nDefaults applied: transactionType=all, dates=all`)).toBe(true);
+    expect(text).not.toContain("Period:");
+
+    mockSearchByPolygon.mockResolvedValueOnce(withCredits(emptySpatial));
+    const dated = getTextContent(await client.callTool({ name: "search_transactions", arguments: { polygon, propertyType: "unit", dateFrom: "2024-01-01" } }));
+    expect(dated.startsWith(`${EMPTY_FIRST_LINE}\nFilters used: propertyType=unit, dateFrom=2024-01-01\nDefaults applied: transactionType=all\n`)).toBe(true);
+  });
+
+  it("adds no defaults line to a non-empty result", async () => {
+    mockGetTransactions.mockResolvedValueOnce(withCredits(sampleTransactionsResponse));
+    mockGetTransactionsSummary.mockResolvedValueOnce(withCredits(sampleSummary));
+    const text = getTextContent(await client.callTool({ name: "search_transactions", arguments: { location: "Mokotów" } }));
+    expect(text).not.toContain("Defaults applied");
+  });
+});
+
+describe("row notes on a non-empty list", () => {
+  const SHARE_NOTE = "of the rows shown are fractional ownership shares (price = whole deed or share price, not comparable); excludeFractionalShares=true drops them.";
+  const TYPE_NOTE = "transactionType not set: results may include non-market deeds (subsidized, foreclosure, public_purpose); set it for market analysis.";
+  const share = { ...sampleTransaction, id: "tx-share", share_basis: "fraction" as const, price_gross: 12709 };
+  const withShare: TransactionsResponse = {
+    data: [share, { ...sampleTransaction, id: "tx-2" }, { ...share, id: "tx-share-2" }],
+    pagination: { page: 1, limit: 10, total: 3, pages: 1 },
+  };
+
+  async function search(args: Record<string, unknown>, rows: TransactionsResponse = withShare): Promise<string> {
+    mockGetTransactions.mockResolvedValueOnce(withCredits(rows));
+    mockGetTransactionsSummary.mockResolvedValueOnce(withCredits(sampleSummary));
+    return getTextContent(await client.callTool({ name: "search_transactions", arguments: args }));
+  }
+
+  it("counts fractional-share rows when sorted by price or price per m²", async () => {
+    for (const sort of ["price", "pricePerM2"]) {
+      expect(await search({ location: "Mokotów", sort })).toContain(`2 ${SHARE_NOTE}`);
+    }
+  });
+
+  it("stays silent about shares for the default date sort and when the page has none", async () => {
+    expect(await search({ location: "Mokotów" })).not.toContain(SHARE_NOTE);
+    expect(await search({ location: "Mokotów", sort: "price" }, sampleTransactionsResponse)).not.toContain(SHARE_NOTE);
+  });
+
+  it("notes a missing transactionType in the three list tools, without changing the filter sent", async () => {
+    expect(await search({ location: "Mokotów" })).toContain(TYPE_NOTE);
+    expect(mockGetTransactions.mock.calls[0]![0]).toMatchObject({ transactionType: undefined });
+
+    mockGetTransactions.mockResolvedValueOnce(withCredits(sampleTransactionsResponse));
+    mockGetTransactionsSummary.mockResolvedValueOnce(withCredits(sampleSummary));
+    const byArea = getTextContent(await client.callTool({ name: "search_by_area", arguments: { latitude: 52.23, longitude: 21.01, radiusKm: 1 } }));
+    expect(byArea).toContain(TYPE_NOTE);
+
+    mockSearchByPolygon.mockResolvedValueOnce(withCredits(sampleSpatialResponse));
+    const byPolygon = getTextContent(await client.callTool({
+      name: "search_by_polygon",
+      arguments: { polygon: { type: "Polygon", coordinates: [[[21.0, 52.2], [21.01, 52.2], [21.01, 52.21], [21.0, 52.2]]] } },
+    }));
+    expect(byPolygon).toContain(TYPE_NOTE);
+  });
+
+  it("omits the transactionType note when a type is given", async () => {
+    expect(await search({ location: "Mokotów", transactionType: ["free_market"] })).not.toContain("transactionType not set");
+
+    mockGetTransactions.mockResolvedValueOnce(withCredits(sampleTransactionsResponse));
+    mockGetTransactionsSummary.mockResolvedValueOnce(withCredits(sampleSummary));
+    const byArea = getTextContent(await client.callTool({
+      name: "search_by_area",
+      arguments: { latitude: 52.23, longitude: 21.01, radiusKm: 1, transactionType: ["auction"] },
+    }));
+    expect(byArea).not.toContain("transactionType not set");
+  });
+
+  it("does not put the share warning on search_by_area (it sorts by date only)", async () => {
+    mockGetTransactions.mockResolvedValueOnce(withCredits(withShare));
+    mockGetTransactionsSummary.mockResolvedValueOnce(withCredits(sampleSummary));
+    const text = getTextContent(await client.callTool({ name: "search_by_area", arguments: { latitude: 52.23, longitude: 21.01, radiusKm: 1 } }));
+    expect(text).not.toContain(SHARE_NOTE);
+  });
+
+  it("leaves the summaryOnly reply without the row notes", async () => {
+    mockGetTransactionsSummary.mockResolvedValueOnce(withCredits({
+      ...sampleSummary, median_price_m2_window: "15321.50", median_window: { from: "2024-10-23", to: "2026-10-23", n: 845, months: 24 },
+    }));
+    const text = getTextContent(await client.callTool({ name: "search_transactions", arguments: { location: "Mokotów", summaryOnly: true, sort: "price" } }));
+    expect(text).toMatch(/^Total transactions:/);
+    expect(text).not.toContain("transactionType not set");
+    expect(text).not.toContain("Filters used");
+  });
+});
+
+// The data date is labelled by whether the caller asked for an end date, so each tool has to pass dateTo on.
+describe("data date label follows the caller's dateTo", () => {
+  const END = "2024-12-31";
+  const BOUNDED = "Newest transaction counted: 2024-12-31";
+  const OPEN = "Transaction data as of: 2024-12-31";
+  const text = async (name: string, args: Record<string, unknown>) => getTextContent(await client.callTool({ name, arguments: args }));
+
+  it.each([
+    ["search_transactions", { location: "Mokotów" }],
+    ["search_transactions", { location: "Mokotów", summaryOnly: true }],
+    ["search_by_area", { latitude: 52.23, longitude: 21.01, radiusKm: 1 }],
+    ["search_by_area", { latitude: 52.23, longitude: 21.01, radiusKm: 1, summaryOnly: true }],
+  ])("%s %j", async (name, args) => {
+    mockGetTransactions.mockResolvedValue(withCredits(sampleTransactionsResponse));
+    mockGetTransactionsSummary.mockResolvedValue(withCredits(sampleSummary));
+    expect(await text(name, args)).toContain(`${OPEN} (newest matching deed)`);
+    expect(await text(name, { ...args, dateTo: END })).toContain(`${BOUNDED} (newest matching deed)`);
+  });
+
+  it("compare_locations", async () => {
+    mockCompareLocations.mockResolvedValue(withCredits(sampleCompareResponse));
+    const args = { districts: "Mokotów,Wola", propertyType: "unit" };
+    expect(await text("compare_locations", args)).toContain(`Mokotów: ${OPEN} (newest matching deed)`);
+    expect(await text("compare_locations", { ...args, dateTo: END })).toContain(`Mokotów: ${BOUNDED} (newest matching deed)`);
+  });
+
+  it("get_price_statistics: the default end date and a dateFrom alone are not an end the caller asked for", async () => {
+    mockGetPricePerM2.mockResolvedValue(withCredits(samplePriceRows.map((r) => ({ ...r, max_date: END }))));
+    for (const args of [{}, { period: "all" }, { dateFrom: "2024-01-01" }]) {
+      expect(await text("get_price_statistics", args)).toContain(`${OPEN}\n`);
+    }
+    expect(await text("get_price_statistics", { dateTo: END })).toContain(`${BOUNDED}\n`);
   });
 });

@@ -1,8 +1,12 @@
 import { describe, it, expect } from "vitest";
-import { readdirSync, readFileSync, existsSync, statSync } from "node:fs";
+import { readdirSync, readFileSync, existsSync, statSync, lstatSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { AREA_REPORT_DISABLED_MESSAGE, formatAreaReport, formatAreaReportPending } from "../area-report.js";
+import { fullAreaReport, insufficientAreaReport } from "./fixtures/area-report-sample.js";
 import { GUARD_PATTERN, findGuardToken } from "./guard-tokens.js";
 
 // Filesystem leak-guard: this whole directory is copied verbatim to the public repository, and the
@@ -109,7 +113,11 @@ describe("leak-guard (published surface)", () => {
     // Guards the assumption SKIP_DIRS rests on. A skipped directory that nothing ignores is a
     // directory git would commit to the public repository while the sweep above looks away —
     // and the mistake reads as a passing test, which is why it needs to be asserted, not commented.
-    const dirs = [...SKIP_DIRS].filter((d) => d !== ".git"); // git ignores .git itself, no rule needed
+    // git ignores .git itself, no rule needed. A symlinked entry (a linked node_modules in a worktree)
+    // is a local artifact: git refuses to probe beyond it, and it is absent from the public copy.
+    const dirs = [...SKIP_DIRS].filter(
+      (d) => d !== ".git" && !(existsSync(join(rootDir, d)) && lstatSync(join(rootDir, d)).isSymbolicLink()),
+    );
     const probes = dirs.map((d) => join(rootDir, d, "probe.txt"));
     const ignored = locallyIgnored(probes);
     const unguarded = dirs.filter((d) => !ignored.has(join(rootDir, d, "probe.txt")));
@@ -125,4 +133,30 @@ describe("leak-guard (published surface)", () => {
     const offenders = offendersIn(collectFiles(distDir));
     expect(offenders, `guarded term found in: ${offenders.join(", ")}`).toEqual([]);
   });
+
+  it("no guarded term in the area report tool description or the text it renders", async () => {
+    const prev = process.env.CENOGRAM_EXPERIMENTAL_TOOLS;
+    process.env.CENOGRAM_EXPERIMENTAL_TOOLS = "1";
+    try {
+      const { createMcpServer } = await import("../index.js");
+      const server = createMcpServer("test-api-key");
+      const [ct, st] = InMemoryTransport.createLinkedPair();
+      await server.connect(st);
+      const client = new Client({ name: "leak-guard-client", version: "1.0.0" });
+      await client.connect(ct);
+      const tool = (await client.listTools()).tools.find((t) => t.name === "get_area_report");
+      expect(tool, "get_area_report must be listed with the optional tools on").toBeDefined();
+      const texts = [
+        JSON.stringify(tool),
+        formatAreaReport(fullAreaReport()),
+        formatAreaReport(insufficientAreaReport()),
+        formatAreaReportPending({ report_id: "0123456789abcdef0123456789abcdef", status: "pending", retry_after_seconds: 20 }),
+        AREA_REPORT_DISABLED_MESSAGE,
+      ];
+      for (const text of texts) expect(findGuardToken(text)).toBeNull();
+    } finally {
+      if (prev === undefined) delete process.env.CENOGRAM_EXPERIMENTAL_TOOLS;
+      else process.env.CENOGRAM_EXPERIMENTAL_TOOLS = prev;
+    }
+  }, 30_000);
 });

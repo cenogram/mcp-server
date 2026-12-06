@@ -1,0 +1,2268 @@
+{
+  "generatedBy": "npm run manifest:generate",
+  "tools": [
+    {
+      "name": "compare_locations",
+      "experimental": false,
+      "hidden": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "districts": {
+            "type": "string",
+            "description": "Comma-separated district names (2-5, unique), e.g. 'Mokotów,Wola,Ursynów'"
+          },
+          "propertyType": {
+            "type": "string",
+            "enum": [
+              "land",
+              "building",
+              "developed_land",
+              "unit"
+            ],
+            "description": "Property type: building = no land; house with plot = developed_land (recommended - API requires at least one filter)"
+          },
+          "marketType": {
+            "type": "string",
+            "enum": [
+              "primary",
+              "secondary",
+              "unknown"
+            ],
+            "description": "primary (developer) or secondary (resale); 'unknown' = only deeds with no market type. Primary or secondary drops records with no market type. Omit unless the user asks for one market."
+          },
+          "unitFunction": {
+            "type": "string",
+            "enum": [
+              "residential",
+              "commercial",
+              "office",
+              "production",
+              "garage",
+              "other",
+              "unknown"
+            ],
+            "description": "Unit function; 'unknown' = none recorded. Garages only via 'garage'."
+          },
+          "buildingType": {
+            "type": "string",
+            "enum": [
+              "residential",
+              "commercial",
+              "industrial",
+              "transport",
+              "office",
+              "warehouse",
+              "education_sports",
+              "farm_utility",
+              "hospital",
+              "other_nonresidential",
+              "unknown"
+            ],
+            "description": "Building type (PKOB); 'unknown' = none recorded."
+          },
+          "ownershipType": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "land_ownership",
+                "perpetual_usufruct",
+                "cooperative_ownership",
+                "unit_sale",
+                "ownership",
+                "unit_ownership_with_appurtenant_right",
+                "building_ownership_with_appurtenant_right",
+                "unknown"
+              ]
+            },
+            "description": "Legal right (rodzaj prawa), multi-select; 'unknown' = none recorded."
+          },
+          "mpzpDesignation": {
+            "type": "string",
+            "description": "MPZP designation, exact token; comma = OR ('MN,MW'); 'unknown' = none recorded. Unknown codes warn with the code list."
+          },
+          "transactionType": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "free_market",
+                "auction",
+                "non_auction",
+                "subsidized",
+                "public_purpose",
+                "foreclosure",
+                "unknown"
+              ]
+            },
+            "description": "Multi-select. For market analysis ALWAYS set it to drop non-market deeds (subsidized, foreclosure, public_purpose); untyped rows drop out unless 'unknown'."
+          },
+          "minPrice": {
+            "type": "number",
+            "description": "Minimum price in PLN"
+          },
+          "maxPrice": {
+            "type": "number",
+            "description": "Maximum price in PLN"
+          },
+          "dateFrom": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "description": "Start date (YYYY-MM-DD)"
+          },
+          "dateTo": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "description": "End date (YYYY-MM-DD)"
+          },
+          "minArea": {
+            "type": "number",
+            "description": "Minimum area in m²"
+          },
+          "maxArea": {
+            "type": "number",
+            "description": "Maximum area in m²"
+          },
+          "street": {
+            "type": "string",
+            "description": "Street name filter"
+          },
+          "rooms": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "1",
+                "2",
+                "3",
+                "4",
+                "5",
+                "6",
+                "7",
+                "8plus",
+                "unknown"
+              ]
+            },
+            "description": "Rooms (izby), residential units only, multi-select ('8plus' = 8+); 'unknown' = no count or 0."
+          },
+          "floor": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^(-?\\d+|\\d+plus|unknown)$"
+            },
+            "description": "Unit floor as recorded in RCN, multi-select: integers (ground floor is 1 in most counties, 0 in some; negatives = basement), 'Nplus', 'unknown' (no floor). Not building storeys."
+          },
+          "includeDemographics": {
+            "type": "boolean",
+            "description": "Add a GUS BDL block per district (county-level: density, wages, unemployment, median age, price-to-income); districts not resolving to a county are omitted."
+          }
+        },
+        "required": [
+          "districts"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      }
+    },
+    {
+      "name": "estimate_land_value",
+      "experimental": false,
+      "hidden": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "lat": {
+            "type": "number",
+            "minimum": 49,
+            "maximum": 55,
+            "description": "Plot latitude (WGS84); pair with lng. This OR parcelId (area then required)."
+          },
+          "lng": {
+            "type": "number",
+            "minimum": 14,
+            "maximum": 25,
+            "description": "Plot longitude (WGS84); pair with lat. This OR parcelId (area then required)."
+          },
+          "parcelId": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "Full cadastral id or internal UUID; the parcel centroid is used. Instead of lat/lng."
+          },
+          "area": {
+            "type": "number",
+            "minimum": 100,
+            "maximum": 1000000,
+            "description": "Plot area in m² (100–1000000). REQUIRED with lat/lng; with parcelId read from the cadastre when omitted."
+          },
+          "landType": {
+            "type": "string",
+            "enum": [
+              "plot",
+              "agricultural"
+            ],
+            "description": "Comparable segment: plot (building plot, default) or agricultural (farmland); the caller chooses."
+          },
+          "mpzpDesignation": {
+            "type": "string",
+            "maxLength": 100,
+            "description": "Narrow comparables to a recorded land-designation token (e.g. 'budownictwoMieszkanioweJednorodzinne'); 'unknown' = none recorded."
+          },
+          "includeComps": {
+            "type": "boolean",
+            "description": "Echo the comparables weighed (default true); false = estimate only."
+          }
+        },
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      }
+    },
+    {
+      "name": "estimate_value",
+      "experimental": false,
+      "hidden": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "lat": {
+            "type": "number",
+            "minimum": 49,
+            "maximum": 55,
+            "description": "Apartment latitude (WGS84); pair with lng. This OR parcelId."
+          },
+          "lng": {
+            "type": "number",
+            "minimum": 14,
+            "maximum": 25,
+            "description": "Apartment longitude (WGS84); pair with lat. This OR parcelId."
+          },
+          "parcelId": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "Full cadastral id (slash or dash form) or internal UUID; the parcel centroid is used. Instead of lat/lng."
+          },
+          "area": {
+            "type": "number",
+            "minimum": 10,
+            "maximum": 250,
+            "description": "Apartment usable area in m² (REQUIRED, 10–250)."
+          },
+          "rooms": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10,
+            "description": "Room count (1–10); narrows comparables to ±1 room."
+          },
+          "market": {
+            "type": "string",
+            "enum": [
+              "primary",
+              "secondary"
+            ],
+            "description": "Restrict comparables to the primary (new-build) or secondary market."
+          },
+          "includeComps": {
+            "type": "boolean",
+            "description": "Echo the comparables weighed (default true); false = estimate only."
+          }
+        },
+        "required": [
+          "area"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      }
+    },
+    {
+      "name": "get_area_report",
+      "experimental": true,
+      "hidden": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "polygon": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "Polygon"
+              },
+              "coordinates": {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    }
+                  }
+                },
+                "minItems": 1
+              }
+            },
+            "required": [
+              "type",
+              "coordinates"
+            ],
+            "additionalProperties": false,
+            "description": "GeoJSON Polygon [lng,lat], outer ring only. Or a circle, or reportId."
+          },
+          "latitude": {
+            "type": "number",
+            "minimum": 49,
+            "maximum": 55,
+            "description": "Circle centre, with longitude and radiusKm."
+          },
+          "longitude": {
+            "type": "number",
+            "minimum": 14,
+            "maximum": 25
+          },
+          "radiusKm": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "description": "Circle radius in km, up to about 3.9."
+          },
+          "reportId": {
+            "type": "string",
+            "maxLength": 64,
+            "description": "reportId of an earlier answer: fetches that report. Not with an area."
+          }
+        },
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      }
+    },
+    {
+      "name": "get_demographics",
+      "experimental": false,
+      "hidden": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "location": {
+            "type": "string",
+            "description": "City, county, gmina or district name (e.g. 'Warszawa', 'Wieliczka'): city/county → county level, gmina → that gmina, a Warszawa district ('Mokotów') → that district, another city's delegatura ('Kraków-Podgórze') → its parent county. Shared name → candidates; pass one as teryt. Use this OR teryt."
+          },
+          "teryt": {
+            "type": "string",
+            "description": "TERYT: 2-digit voivodeship (14), 4 county (1465), 6 or 7 gmina (1465011). 7th digit: 3 = urban-rural gmina overall, 4/5 = urban/rural part only, 8 = Warszawa district (1465108 = Śródmieście). Wins over location."
+          },
+          "year": {
+            "type": "integer",
+            "description": "Single year (2003-present); exclusive with yearFrom/yearTo. Omit for the latest year per indicator."
+          },
+          "yearFrom": {
+            "type": "integer",
+            "description": "Start year for a time series (min 2003)."
+          },
+          "yearTo": {
+            "type": "integer",
+            "description": "End year for a time series (max current year + 1)."
+          },
+          "category": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "demographics",
+                "economy",
+                "economy_macro",
+                "housing",
+                "planning",
+                "infrastructure",
+                "environment",
+                "safety",
+                "re_market",
+                "education",
+                "prices"
+              ]
+            },
+            "description": "Categories to return; omit for all."
+          }
+        },
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      }
+    },
+    {
+      "name": "get_flood_risk",
+      "experimental": true,
+      "hidden": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "location": {
+            "type": "string",
+            "description": "City or county name (e.g. 'Warszawa', 'Gdańsk'). District and gmina names are accepted ('Kraków-Podgórze', 'Wieliczka'), answered at the parent county with a note; a gmina name shared by counties returns candidates. A town within a larger powiat or an osiedle may 404 - check the catalog or use teryt. This OR teryt."
+          },
+          "teryt": {
+            "type": "string",
+            "description": "TERYT code. 4 digits = county (e.g. 1465 = Warszawa). Longer codes (gmina/precinct/district) resolve to the county. Wins over location."
+          }
+        },
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      }
+    },
+    {
+      "name": "get_infrastructure_signals",
+      "experimental": false,
+      "hidden": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "location": {
+            "type": "string",
+            "description": "City, county, gmina or district name (e.g. 'Warszawa', 'Krotoszyn'): city/county → every municipality in the county, gmina → that gmina alone, a Warszawa district ('Mokotów') → that gmina, another city's delegatura ('Kraków-Podgórze') → its parent county. Shared name → candidates; pass one as teryt. Use this OR teryt."
+          },
+          "teryt": {
+            "type": "string",
+            "description": "TERYT code (from list_locations): 6 or 7 digits = one municipality (e.g. 146501), 4 digits = a county aggregate (e.g. 1465). Wins over location."
+          }
+        },
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      }
+    },
+    {
+      "name": "get_market_overview",
+      "experimental": false,
+      "hidden": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      }
+    },
+    {
+      "name": "get_offer_market",
+      "experimental": true,
+      "hidden": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "location": {
+            "type": "string",
+            "description": "County-level city or catalog name ('Warszawa', 'Gdańsk'); a Warszawa district ('Mokotów') narrows to it; an osiedle 404s - use teryt."
+          },
+          "teryt": {
+            "type": "string",
+            "description": "4 digits = county (1465 = Warszawa); 6 = Warszawa district (146510); longer codes truncate to the county. Wins over location."
+          },
+          "marketType": {
+            "type": "string",
+            "enum": [
+              "primary",
+              "secondary",
+              "all"
+            ],
+            "description": "Sale side only; default all."
+          },
+          "areaBucket": {
+            "type": "string",
+            "enum": [
+              "all",
+              "0-30",
+              "30-40",
+              "40-50",
+              "50-60",
+              "60-80",
+              "80+",
+              "0-35",
+              "35-45",
+              "45-55",
+              "55-65",
+              "65-85",
+              "85+"
+            ],
+            "description": "Apartment m² band (default all). By code: 0-30…80+; by area: 0-35…85+."
+          },
+          "polygon": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "Polygon"
+              },
+              "coordinates": {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    }
+                  }
+                },
+                "minItems": 1
+              }
+            },
+            "required": [
+              "type",
+              "coordinates"
+            ],
+            "additionalProperties": false,
+            "description": "Area instead of location/teryt; see instructions."
+          },
+          "latitude": {
+            "type": "number",
+            "minimum": 49,
+            "maximum": 55,
+            "description": "Circle centre, with longitude and radiusKm."
+          },
+          "longitude": {
+            "type": "number",
+            "minimum": 14,
+            "maximum": 25
+          },
+          "radiusKm": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          }
+        },
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      }
+    },
+    {
+      "name": "get_parcel_land_class",
+      "experimental": false,
+      "hidden": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "parcelId": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 200,
+            "description": "Cadastral id ('142907_2.0014.342/5' or '-' form) or internal UUID."
+          }
+        },
+        "required": [
+          "parcelId"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      }
+    },
+    {
+      "name": "get_parcel_mpzp",
+      "experimental": false,
+      "hidden": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "parcelId": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 200,
+            "description": "Cadastral id ('142907_2.0014.342/5' or '-' form) or internal UUID."
+          }
+        },
+        "required": [
+          "parcelId"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      }
+    },
+    {
+      "name": "get_parcel_report",
+      "experimental": false,
+      "hidden": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "parcelId": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 200,
+            "description": "Cadastral id ('142907_2.0014.342/5' or '-' form) or internal UUID."
+          },
+          "preset": {
+            "type": "string",
+            "enum": [
+              "full",
+              "zoning",
+              "mpzp",
+              "land_class"
+            ],
+            "description": "\"zoning\": planning sections only (11 tokens). \"mpzp\": local plans only. \"land_class\": land-use and soil classification only. Both single-section presets: 4 tokens, 1 when checked and nothing found."
+          }
+        },
+        "required": [
+          "parcelId"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      }
+    },
+    {
+      "name": "get_permits_in_area",
+      "experimental": false,
+      "hidden": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "lat": {
+            "type": "number",
+            "minimum": 49,
+            "maximum": 55,
+            "description": "Circle centre latitude (WGS84, Poland); never guessed."
+          },
+          "lng": {
+            "type": "number",
+            "minimum": 14,
+            "maximum": 25,
+            "description": "Circle centre longitude (WGS84, Poland); never guessed."
+          },
+          "radiusKm": {
+            "type": "number",
+            "minimum": 0.1,
+            "maximum": 2,
+            "description": "Radius in km, 0.1–2 (default 2)."
+          },
+          "dateFrom": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "description": "Window start, YYYY-MM-DD (decision date; intake date for notifications). Default two years back; earlier than 2016-01-01 counts as 2016-01-01."
+          },
+          "dateTo": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "description": "Window end, YYYY-MM-DD, inclusive, not before dateFrom. When older than two years, pass dateFrom as well."
+          },
+          "intent": {
+            "type": "string",
+            "enum": [
+              "multi_family",
+              "single_family",
+              "all"
+            ],
+            "description": "multi_family = categories [XIII], single_family = [I] (incl. semi-detached and terraced), all = no filter (default). Not with categories."
+          },
+          "categories": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "I",
+                "II",
+                "III",
+                "IV",
+                "V",
+                "VI",
+                "VII",
+                "VIII",
+                "IX",
+                "X",
+                "XI",
+                "XII",
+                "XIII",
+                "XIV",
+                "XV",
+                "XVI",
+                "XVII",
+                "XVIII",
+                "XIX",
+                "XX",
+                "XXI",
+                "XXII",
+                "XXIII",
+                "XXIV",
+                "XXV",
+                "XXVI",
+                "XXVII",
+                "XXVIII",
+                "XXIX",
+                "XXX"
+              ]
+            },
+            "minItems": 1,
+            "maxItems": 30,
+            "description": "Keep only these object categories (Roman numerals I–XXX). Not with intent other than all; must not overlap excludeCategories."
+          },
+          "excludeCategories": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "I",
+                "II",
+                "III",
+                "IV",
+                "V",
+                "VI",
+                "VII",
+                "VIII",
+                "IX",
+                "X",
+                "XI",
+                "XII",
+                "XIII",
+                "XIV",
+                "XV",
+                "XVI",
+                "XVII",
+                "XVIII",
+                "XIX",
+                "XX",
+                "XXI",
+                "XXII",
+                "XXIII",
+                "XXIV",
+                "XXV",
+                "XXVI",
+                "XXVII",
+                "XXVIII",
+                "XXIX",
+                "XXX"
+              ]
+            },
+            "minItems": 1,
+            "maxItems": 30,
+            "description": "Drop these object categories (cases without a category stay). Must not overlap categories."
+          },
+          "worksType": {
+            "type": "string",
+            "enum": [
+              "new_construction",
+              "all"
+            ],
+            "description": "new_construction (default) or all (adds extensions, demolitions and other works)."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200,
+            "description": "Cases in the list, 1–200 (default 50)."
+          },
+          "cursor": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300,
+            "description": "Cursor from the previous answer (next page); pass it back unchanged with the same filters. Not with aggregateOnly."
+          },
+          "aggregateOnly": {
+            "type": "boolean",
+            "description": "true = only the aggregate (year × category counts, split, volumes), no case list. Same price; not with cursor."
+          }
+        },
+        "required": [
+          "lat",
+          "lng"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      }
+    },
+    {
+      "name": "get_price_distribution",
+      "experimental": false,
+      "hidden": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "bins": {
+            "type": "number",
+            "minimum": 5,
+            "maximum": 50,
+            "default": 20,
+            "description": "Number of price bins (5-50, default 20)"
+          },
+          "maxPrice": {
+            "type": "number",
+            "default": 3000000,
+            "description": "Maximum price to include (default 3,000,000 PLN)"
+          },
+          "location": {
+            "type": "string",
+            "description": "County or city name ('Kraków'), a Warszawa district ('Mokotów') or a gmina name; a delegatura name ('Kraków-Podgórze') resolves to its county; an osiedle 404s - use teryt from list_locations. This OR teryt; teryt wins."
+          },
+          "teryt": {
+            "type": "string",
+            "description": "TERYT code, voivodeship to precinct (14 = Mazowieckie, 1261 = Kraków, 146510 = Śródmieście); up to 10 comma-separated."
+          }
+        },
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      }
+    },
+    {
+      "name": "get_price_spread",
+      "experimental": true,
+      "hidden": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "location": {
+            "type": "string",
+            "description": "County-level city or catalog name ('Warszawa', 'Gdańsk'); a Warszawa district ('Mokotów') narrows to it; an osiedle 404s - use teryt."
+          },
+          "teryt": {
+            "type": "string",
+            "description": "4 digits = county (1465 = Warszawa); 6 = Warszawa district (146510); longer codes truncate to the county. Wins over location."
+          },
+          "marketType": {
+            "type": "string",
+            "enum": [
+              "primary",
+              "secondary",
+              "all"
+            ],
+            "description": "Narrows both sides: 'all' (default), 'secondary' or 'primary'. An area takes secondary only."
+          },
+          "areaBucket": {
+            "type": "string",
+            "enum": [
+              "all",
+              "0-30",
+              "30-40",
+              "40-50",
+              "50-60",
+              "60-80",
+              "80+",
+              "0-35",
+              "35-45",
+              "45-55",
+              "55-65",
+              "65-85",
+              "85+"
+            ],
+            "description": "Apartment m² band on both sides (default all). By code: 0-30…80+; by area: 0-35…85+."
+          },
+          "polygon": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "Polygon"
+              },
+              "coordinates": {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    }
+                  }
+                },
+                "minItems": 1
+              }
+            },
+            "required": [
+              "type",
+              "coordinates"
+            ],
+            "additionalProperties": false,
+            "description": "Area instead of location/teryt; see instructions."
+          },
+          "latitude": {
+            "type": "number",
+            "minimum": 49,
+            "maximum": 55,
+            "description": "Circle centre, with longitude and radiusKm."
+          },
+          "longitude": {
+            "type": "number",
+            "minimum": 14,
+            "maximum": 25
+          },
+          "radiusKm": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          }
+        },
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      }
+    },
+    {
+      "name": "get_price_statistics",
+      "experimental": false,
+      "hidden": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "location": {
+            "type": "string",
+            "description": "Location name; 'Warszawa'/'Kraków'/'Łódź' expand to all sub-districts, other names use case-insensitive partial match (e.g. 'Wrocł' matches 'Wrocław'). Omit for all Poland."
+          },
+          "period": {
+            "type": "string",
+            "enum": [
+              "24m",
+              "all"
+            ],
+            "description": "Window: \"24m\" (default) = last 24 months, \"all\" = full history. Ignored when dateFrom or dateTo is set."
+          },
+          "dateFrom": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "description": "Custom window start, YYYY-MM-DD; slower than period. Overrides period."
+          },
+          "dateTo": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "description": "Custom window end, YYYY-MM-DD, inclusive (default today); slower than period. Overrides period."
+          },
+          "teryt": {
+            "type": "string",
+            "description": "TERYT: 4 digits = county (1465 = Warszawa), 6 = Warszawa district (146505 = Mokotów). A gmina code is an error, unlike get_price_spread (narrows to county): pass the county. Wins over location."
+          }
+        },
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      }
+    },
+    {
+      "name": "get_rental_yield",
+      "experimental": true,
+      "hidden": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "location": {
+            "type": "string",
+            "description": "County-level city or catalog name ('Warszawa', 'Gdańsk'); a Warszawa district ('Mokotów') narrows to it; an osiedle 404s - use teryt."
+          },
+          "teryt": {
+            "type": "string",
+            "description": "4 digits = county (1465 = Warszawa); 6 = Warszawa district (146510); longer codes truncate to the county. Wins over location."
+          },
+          "areaBucket": {
+            "type": "string",
+            "enum": [
+              "all",
+              "0-30",
+              "30-40",
+              "40-50",
+              "50-60",
+              "60-80",
+              "80+",
+              "0-35",
+              "35-45",
+              "45-55",
+              "55-65",
+              "65-85",
+              "85+"
+            ],
+            "description": "Apartment m² band on both sides (default all). By code: 0-30…80+; by area: 0-35…85+."
+          },
+          "polygon": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "Polygon"
+              },
+              "coordinates": {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    }
+                  }
+                },
+                "minItems": 1
+              }
+            },
+            "required": [
+              "type",
+              "coordinates"
+            ],
+            "additionalProperties": false,
+            "description": "Area instead of location/teryt; see instructions."
+          },
+          "latitude": {
+            "type": "number",
+            "minimum": 49,
+            "maximum": 55,
+            "description": "Circle centre, with longitude and radiusKm."
+          },
+          "longitude": {
+            "type": "number",
+            "minimum": 14,
+            "maximum": 25
+          },
+          "radiusKm": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          }
+        },
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      }
+    },
+    {
+      "name": "get_transaction_layer",
+      "experimental": false,
+      "hidden": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "transaction_id": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "description": "Transaction id (UUID) from a search result. Required (or transactionId)."
+          },
+          "transactionId": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "layer": {
+            "type": "string",
+            "enum": [
+              "buildings",
+              "flood",
+              "heritage",
+              "landslide",
+              "subsurface",
+              "roads",
+              "surroundings",
+              "transit",
+              "permits",
+              "planning",
+              "farmland",
+              "nature",
+              "properties"
+            ],
+            "description": "Layer to read, each with its limit:\nbuildings = footprint, storeys, est. floor area; needs a result with building data; age is a permit-based estimate, not a registry date.\nflood = worst hazard category, type, plot share, scenarios; none mapped is never 'safe'.\nheritage = listed monument or protected zone, plot share; indicative, none detected is never 'not listed'.\nlandslide = mapped slide or at-risk zone, plot share; a mapped area, not a slide on the parcel; none is never 'safe'.\nsubsurface = mining terrain and groundwater reservoir overlap; advisory (verify with the mining authority); a reservoir alone restricts nothing.\nroads = distance to nearest public road, any road, motorway, access indicator; geometry, not legal access or easements.\nsurroundings = distances to cemetery, landfill, sewage plant, industrial area, large plant, livestock farm, high-voltage lines; null = none in range, never a guarantee.\ntransit = nearest stop by mode within 1-3 km from open GTFS data; none is never 'no transit'.\npermits = permits and works notifications since 2016 per case (no outcome, no pending cases); coverage covered/covered_no_data/not_covered; empty never confirms nothing was planned; around a point: get_permits_in_area.\nplanning = general-plan (POG) zoning, not a local plan (MPZP); not_covered is never proof of no plan.\nfarmland = agricultural eligibility area, not soil class; none is never proof the land is non-agricultural.\nnature = forest within 2 km and protected areas, building restriction; empty is never permission to build.\nproperties = every property of the transaction with its share, price and objects (parcels, buildings, units), as three tables under the column names of the XLSX deed sheet; no deed signature; at times unavailable, and then the tool says so."
+          }
+        },
+        "required": [
+          "layer"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      }
+    },
+    {
+      "name": "list_coverage",
+      "experimental": true,
+      "hidden": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "metric": {
+            "type": "string",
+            "enum": [
+              "rental_yield",
+              "price_spread",
+              "flood_risk"
+            ],
+            "description": "Whose coverage to list: rental_yield (n = rent offers), price_spread (n = sale offers), flood_risk (n = flood-assessed transactions; counties)."
+          },
+          "search": {
+            "type": "string",
+            "minLength": 2,
+            "description": "Name substring, diacritic-insensitive (e.g. 'gda' → Gdańsk). Omit for the full catalog."
+          }
+        },
+        "required": [
+          "metric"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      }
+    },
+    {
+      "name": "list_developer_investments",
+      "experimental": true,
+      "hidden": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "teryt": {
+            "type": "string",
+            "maxLength": 20,
+            "description": "One TERYT code: 4 digits county, 6-7 digits municipality or Warsaw district. Wins over location."
+          },
+          "location": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "City, county, municipality or district name. This OR teryt."
+          },
+          "street": {
+            "type": "string",
+            "maxLength": 100,
+            "description": "Narrows teryt/location to this street."
+          },
+          "lat": {
+            "type": "number",
+            "minimum": 49,
+            "maximum": 55,
+            "description": "Circle centre latitude (WGS84, Poland); never guessed. Needs lng."
+          },
+          "lng": {
+            "type": "number",
+            "minimum": 14,
+            "maximum": 25,
+            "description": "Circle centre longitude (WGS84, Poland); never guessed. Needs lat."
+          },
+          "radiusKm": {
+            "type": "number",
+            "minimum": 0.1,
+            "maximum": 5,
+            "description": "Radius in km, 0.1-5 (default 2); with lat and lng."
+          },
+          "investmentId": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9999999999,
+            "description": "investment_id from an earlier answer; narrows the list, not the summary."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50,
+            "description": "Investments per page, 1-50 (default 20)."
+          },
+          "cursor": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "Cursor from the previous answer, unchanged; same area and investmentId."
+          }
+        },
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      }
+    },
+    {
+      "name": "list_flood_risk_locations",
+      "experimental": true,
+      "hidden": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "search": {
+            "type": "string",
+            "minLength": 2,
+            "description": "County name substring, diacritic-insensitive (e.g. 'gda' → Gdańsk). Omit for the full catalog."
+          }
+        },
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      }
+    },
+    {
+      "name": "list_locations",
+      "experimental": false,
+      "hidden": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "parent": {
+            "type": "string",
+            "minLength": 1,
+            "description": "TERYT parent code: 2-digit (voivodeship → counties), 4-digit (county → municipalities), 6-digit (municipality → precincts). Omit for all voivodeships."
+          },
+          "search": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Place name, case- and diacritics-insensitive partial match (e.g. 'wejher' for Wejherowo); returns TERYT codes and any RCN district names. Ignored when parent is set."
+          }
+        },
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      }
+    },
+    {
+      "name": "list_parcels_in_area",
+      "experimental": false,
+      "hidden": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "teryt": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "TERYT code prefix (2/4/6 digits or finer), comma-separated for several. Wins over location."
+          },
+          "location": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "County, city, gmina or district name, resolved to its TERYT code ('Mokotów' = that Warszawa district; 'Kraków-Podgórze' = its parent county; a gmina name answers at municipality level)."
+          },
+          "bbox": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "Bounding box \"minLng,minLat,maxLng,maxLat\" (WGS84), at most 500 km². Required for includeGeometry=true."
+          },
+          "lat": {
+            "type": "number",
+            "minimum": -90,
+            "maximum": 90,
+            "description": "Circle centre latitude (WGS84). Needs lng and radiusKm."
+          },
+          "lng": {
+            "type": "number",
+            "minimum": -180,
+            "maximum": 180,
+            "description": "Circle centre longitude (WGS84). Needs lat and radiusKm."
+          },
+          "radiusKm": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 12.6,
+            "description": "Circle radius in km (max 12.6, the radius covering 500 km²). Needs lat and lng."
+          },
+          "polygon": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "Polygon"
+              },
+              "coordinates": {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    }
+                  }
+                },
+                "minItems": 1
+              }
+            },
+            "required": [
+              "type",
+              "coordinates"
+            ],
+            "additionalProperties": false,
+            "description": "GeoJSON Polygon: [longitude, latitude] pairs, first and last point identical, max 500 vertices. Always returns outlines. Pass it instead of the other area parameters."
+          },
+          "minArea": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "description": "Minimum parcel surface in m². Light list, narrow scope."
+          },
+          "maxArea": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "description": "Maximum parcel surface in m². Same rules as minArea."
+          },
+          "street": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "Street name in the NOMINATIVE (min 4 letters or digits). Light list, narrow scope (teryt of at least 4 digits)."
+          },
+          "buildingNumber": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "Building number, exact; needs street. If nothing is found, drop the number and read the numbers off the street's rows."
+          },
+          "includeGeometry": {
+            "type": "boolean",
+            "description": "Full outlines instead of the light row (5 tokens, not 2). Requires a bbox; a polygon returns outlines anyway."
+          },
+          "limit": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 1000,
+            "description": "Max parcels. Light list: up to 1000, default 250. Outlines: up to 100, default 50."
+          },
+          "cursor": {
+            "type": "string",
+            "maxLength": 500,
+            "description": "Cursor from the previous light-list answer for the next page; pass it back unchanged. Not for outline calls."
+          }
+        },
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      }
+    },
+    {
+      "name": "list_price_spread_locations",
+      "experimental": true,
+      "hidden": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "search": {
+            "type": "string",
+            "minLength": 2,
+            "description": "City name substring, diacritic-insensitive (e.g. 'gda' → Gdańsk). Omit for the full catalog."
+          }
+        },
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      }
+    },
+    {
+      "name": "list_rental_yield_locations",
+      "experimental": true,
+      "hidden": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "search": {
+            "type": "string",
+            "minLength": 2,
+            "description": "City name substring, diacritic-insensitive (e.g. 'gda' → Gdańsk). Omit for the full catalog."
+          }
+        },
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      }
+    },
+    {
+      "name": "resolve_parcel",
+      "experimental": false,
+      "hidden": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "q": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "Full cadastral id, UUID, or 'locality name + parcel number' (e.g. 'Sabnie 342/5'); not a street address."
+          },
+          "parcelId": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "Full cadastral id (slash or dash form) or internal UUID."
+          },
+          "lat": {
+            "type": "number",
+            "minimum": -90,
+            "maximum": 90,
+            "description": "Latitude WGS84; pair with lng."
+          },
+          "lng": {
+            "type": "number",
+            "minimum": -180,
+            "maximum": 180,
+            "description": "Longitude WGS84; pair with lat."
+          },
+          "prefix": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 200,
+            "description": "Cadastral id prefix (min 3 chars), e.g. '146518_8.01'; not combined with the other modes."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10,
+            "description": "Max results (1-10, default 10); only with prefix."
+          }
+        },
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      }
+    },
+    {
+      "name": "search_by_area",
+      "experimental": false,
+      "hidden": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "latitude": {
+            "type": "number",
+            "minimum": 49,
+            "maximum": 55,
+            "description": "Latitude."
+          },
+          "longitude": {
+            "type": "number",
+            "minimum": 14,
+            "maximum": 25,
+            "description": "Longitude."
+          },
+          "radiusKm": {
+            "type": "number",
+            "minimum": 0.1,
+            "maximum": 50,
+            "default": 2,
+            "description": "Search radius in km."
+          },
+          "propertyType": {
+            "type": "string",
+            "enum": [
+              "land",
+              "building",
+              "developed_land",
+              "unit"
+            ],
+            "description": "Property type: building = no land; house with plot = developed_land"
+          },
+          "marketType": {
+            "type": "string",
+            "enum": [
+              "primary",
+              "secondary",
+              "unknown"
+            ],
+            "description": "primary (developer) or secondary (resale); 'unknown' = only deeds with no market type. Primary or secondary drops records with no market type. Omit unless the user asks for one market."
+          },
+          "unitFunction": {
+            "type": "string",
+            "enum": [
+              "residential",
+              "commercial",
+              "office",
+              "production",
+              "garage",
+              "other",
+              "unknown"
+            ],
+            "description": "Unit function; 'unknown' = none recorded. Garages only via 'garage'."
+          },
+          "buildingType": {
+            "type": "string",
+            "enum": [
+              "residential",
+              "commercial",
+              "industrial",
+              "transport",
+              "office",
+              "warehouse",
+              "education_sports",
+              "farm_utility",
+              "hospital",
+              "other_nonresidential",
+              "unknown"
+            ],
+            "description": "Building type (PKOB); 'unknown' = none recorded."
+          },
+          "ownershipType": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "land_ownership",
+                "perpetual_usufruct",
+                "cooperative_ownership",
+                "unit_sale",
+                "ownership",
+                "unit_ownership_with_appurtenant_right",
+                "building_ownership_with_appurtenant_right",
+                "unknown"
+              ]
+            },
+            "description": "Legal right (rodzaj prawa), multi-select; 'unknown' = none recorded."
+          },
+          "mpzpDesignation": {
+            "type": "string",
+            "description": "MPZP designation, exact token; comma = OR ('MN,MW'); 'unknown' = none recorded. Unknown codes warn with the code list."
+          },
+          "minPrice": {
+            "type": "number",
+            "description": "Minimum price in PLN"
+          },
+          "maxPrice": {
+            "type": "number",
+            "description": "Maximum price in PLN"
+          },
+          "minArea": {
+            "type": "number",
+            "description": "Minimum area in m² (usable area for units, parcel area for land)"
+          },
+          "maxArea": {
+            "type": "number",
+            "description": "Maximum area in m²"
+          },
+          "dateFrom": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "description": "Start date (YYYY-MM-DD)"
+          },
+          "dateTo": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "description": "End date (YYYY-MM-DD)"
+          },
+          "transactionType": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "free_market",
+                "auction",
+                "non_auction",
+                "subsidized",
+                "public_purpose",
+                "foreclosure",
+                "unknown"
+              ]
+            },
+            "description": "Multi-select. For market analysis ALWAYS set it to drop non-market deeds (subsidized, foreclosure, public_purpose); untyped rows drop out unless 'unknown'."
+          },
+          "rooms": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "1",
+                "2",
+                "3",
+                "4",
+                "5",
+                "6",
+                "7",
+                "8plus",
+                "unknown"
+              ]
+            },
+            "description": "Rooms (izby), residential units only, multi-select ('8plus' = 8+); 'unknown' = no count or 0."
+          },
+          "floor": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^(-?\\d+|\\d+plus|unknown)$"
+            },
+            "description": "Unit floor as recorded in RCN, multi-select: integers (ground floor is 1 in most counties, 0 in some; negatives = basement), 'Nplus', 'unknown' (no floor). Not building storeys."
+          },
+          "floodRisk": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "low",
+                "medium",
+                "high"
+              ]
+            },
+            "description": "Flood zone, multi-select: high ~1-in-10-year, medium ~1-in-100, low ~1-in-500. No zone is never 'safe'."
+          },
+          "heritageStatus": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "listed",
+                "zone"
+              ]
+            },
+            "description": "Heritage, multi-select: listed = protected monument; zone = protected urban layout or monument surroundings. Undetected is never 'not listed'."
+          },
+          "landslideRisk": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "landslide",
+                "threatened"
+              ]
+            },
+            "description": "Landslide, multi-select: landslide = mapped slide area; threatened = threatened by mass movements. No zone is never 'safe'."
+          },
+          "landUse": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "gruntyZabudowaneIZurbanizowane",
+                "gruntyRolne",
+                "gruntyLesne",
+                "terenyKomunikacyjne",
+                "inne",
+                "unknown"
+              ]
+            },
+            "description": "Land use, multi-select, case-sensitive; in enum order: built-up, agricultural, forest, transport, other. 'unknown' = none recorded."
+          },
+          "buildingStoreys": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^(\\d+|\\d+plus|unknown)$"
+            },
+            "description": "Above-ground storeys, multi-select: integers, 'Nplus', 'unknown' (no count; also multi-building deeds). Not the unit floor."
+          },
+          "minFootprintArea": {
+            "type": "number",
+            "description": "Min building footprint in m², summed over the deed's buildings; measured rows only."
+          },
+          "maxFootprintArea": {
+            "type": "number",
+            "description": "Max building footprint in m²; same rules as minFootprintArea."
+          },
+          "excludeFractionalShares": {
+            "type": "boolean",
+            "default": false,
+            "description": "true = clean land prices: drops fractional ownership shares."
+          },
+          "limit": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 50,
+            "default": 20,
+            "description": "Number of results."
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10,
+            "description": "Page 1-10 (50 rows)."
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "compact",
+              "full"
+            ],
+            "description": "Row detail; compact by default, full = every recorded field."
+          },
+          "summaryOnly": {
+            "type": "boolean",
+            "description": "Aggregates only (total, median price/m² with sample size, period), no rows; cheapest call. limit/sort/page/format ignored."
+          },
+          "groupBy": {
+            "type": "string",
+            "enum": [
+              "year"
+            ],
+            "description": "Per-year series (median price/m², sample size, deed count; up to 20 years, default last 10) instead of rows. Same filters; one summary call."
+          }
+        },
+        "required": [
+          "latitude",
+          "longitude"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      }
+    },
+    {
+      "name": "search_by_polygon",
+      "experimental": false,
+      "hidden": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "polygon": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "Polygon"
+              },
+              "coordinates": {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    }
+                  }
+                },
+                "minItems": 1
+              }
+            },
+            "required": [
+              "type",
+              "coordinates"
+            ],
+            "additionalProperties": false,
+            "description": "GeoJSON Polygon: [longitude, latitude] pairs, first and last point identical, max 500 vertices total."
+          },
+          "propertyType": {
+            "type": "string",
+            "enum": [
+              "land",
+              "building",
+              "developed_land",
+              "unit"
+            ],
+            "description": "Property type: building = no land; house with plot = developed_land"
+          },
+          "marketType": {
+            "type": "string",
+            "enum": [
+              "primary",
+              "secondary",
+              "unknown"
+            ],
+            "description": "primary (developer) or secondary (resale); 'unknown' = only deeds with no market type. Primary or secondary drops records with no market type. Omit unless the user asks for one market."
+          },
+          "unitFunction": {
+            "type": "string",
+            "enum": [
+              "residential",
+              "commercial",
+              "office",
+              "production",
+              "garage",
+              "other",
+              "unknown"
+            ],
+            "description": "Unit function; 'unknown' = none recorded. Garages only via 'garage'."
+          },
+          "buildingType": {
+            "type": "string",
+            "enum": [
+              "residential",
+              "commercial",
+              "industrial",
+              "transport",
+              "office",
+              "warehouse",
+              "education_sports",
+              "farm_utility",
+              "hospital",
+              "other_nonresidential",
+              "unknown"
+            ],
+            "description": "Building type (PKOB); 'unknown' = none recorded."
+          },
+          "ownershipType": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "land_ownership",
+                "perpetual_usufruct",
+                "cooperative_ownership",
+                "unit_sale",
+                "ownership",
+                "unit_ownership_with_appurtenant_right",
+                "building_ownership_with_appurtenant_right",
+                "unknown"
+              ]
+            },
+            "description": "Legal right (rodzaj prawa), multi-select; 'unknown' = none recorded."
+          },
+          "mpzpDesignation": {
+            "type": "string",
+            "description": "MPZP designation, exact token; comma = OR ('MN,MW'); 'unknown' = none recorded. Unknown codes warn with the code list."
+          },
+          "transactionType": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "free_market",
+                "auction",
+                "non_auction",
+                "subsidized",
+                "public_purpose",
+                "foreclosure",
+                "unknown"
+              ]
+            },
+            "description": "Multi-select. For market analysis ALWAYS set it to drop non-market deeds (subsidized, foreclosure, public_purpose); untyped rows drop out unless 'unknown'."
+          },
+          "rooms": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "1",
+                "2",
+                "3",
+                "4",
+                "5",
+                "6",
+                "7",
+                "8plus",
+                "unknown"
+              ]
+            },
+            "description": "Rooms (izby), residential units only, multi-select ('8plus' = 8+); 'unknown' = no count or 0."
+          },
+          "floor": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^(-?\\d+|\\d+plus|unknown)$"
+            },
+            "description": "Unit floor as recorded in RCN, multi-select: integers (ground floor is 1 in most counties, 0 in some; negatives = basement), 'Nplus', 'unknown' (no floor). Not building storeys."
+          },
+          "minPrice": {
+            "type": "number",
+            "description": "Minimum price in PLN"
+          },
+          "maxPrice": {
+            "type": "number",
+            "description": "Maximum price in PLN"
+          },
+          "dateFrom": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "description": "Start date (YYYY-MM-DD)"
+          },
+          "dateTo": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "description": "End date (YYYY-MM-DD)"
+          },
+          "minArea": {
+            "type": "number",
+            "description": "Minimum area in m²"
+          },
+          "maxArea": {
+            "type": "number",
+            "description": "Maximum area in m²"
+          },
+          "district": {
+            "type": "string",
+            "description": "District name filter"
+          },
+          "street": {
+            "type": "string",
+            "description": "Street name filter (partial match)"
+          },
+          "landUse": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "gruntyZabudowaneIZurbanizowane",
+                "gruntyRolne",
+                "gruntyLesne",
+                "terenyKomunikacyjne",
+                "inne",
+                "unknown"
+              ]
+            },
+            "description": "Land use, multi-select, case-sensitive; in enum order: built-up, agricultural, forest, transport, other. 'unknown' = none recorded."
+          },
+          "buildingStoreys": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^(\\d+|\\d+plus|unknown)$"
+            },
+            "description": "Above-ground storeys, multi-select: integers, 'Nplus', 'unknown' (no count; also multi-building deeds). Not the unit floor."
+          },
+          "minFootprintArea": {
+            "type": "number",
+            "description": "Min building footprint in m², summed over the deed's buildings; measured rows only."
+          },
+          "maxFootprintArea": {
+            "type": "number",
+            "description": "Max building footprint in m²; same rules as minFootprintArea."
+          },
+          "excludeFractionalShares": {
+            "type": "boolean",
+            "default": false,
+            "description": "true = clean land prices: drops fractional ownership shares."
+          },
+          "limit": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 3000,
+            "default": 100,
+            "description": "Max results; 50 shown."
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20,
+            "description": "Page 1-20 (50 rows)."
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "compact",
+              "full"
+            ],
+            "description": "Row detail; compact by default, full = every recorded field."
+          }
+        },
+        "required": [
+          "polygon"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      }
+    },
+    {
+      "name": "search_parcels",
+      "experimental": false,
+      "hidden": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "q": {
+            "type": "string",
+            "minLength": 3,
+            "description": "Parcel ID prefix (min 3 chars), e.g. '146518_8.01'"
+          },
+          "limit": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 10,
+            "default": 10,
+            "description": "Max results (1-10, default 10)"
+          }
+        },
+        "required": [
+          "q"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      }
+    },
+    {
+      "name": "search_transactions",
+      "experimental": false,
+      "hidden": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "location": {
+            "type": "string",
+            "description": "City (e.g. 'Warszawa') or RCN district (e.g. 'Mokotów', 'Kraków-Podgórze'); 'Warszawa', 'Kraków', 'Łódź' expand to all sub-districts."
+          },
+          "teryt": {
+            "type": "string",
+            "minLength": 1,
+            "description": "TERYT code(s), comma-separated, max 10: 2-digit (voivodeship), 4 (county), 6 (municipality) or a precinct code (e.g. '321705_2.0054')."
+          },
+          "propertyType": {
+            "type": "string",
+            "enum": [
+              "land",
+              "building",
+              "developed_land",
+              "unit"
+            ],
+            "description": "Property type: building = no land; house with plot = developed_land"
+          },
+          "marketType": {
+            "type": "string",
+            "enum": [
+              "primary",
+              "secondary",
+              "unknown"
+            ],
+            "description": "primary (developer) or secondary (resale); 'unknown' = only deeds with no market type recorded. Setting primary or secondary drops records with no market type: most land, some older apartments, and nearly all apartments in a few counties. Set it only when the user asks for one market; if results look low, repeat without it and report how many have no market type. Never present an unclassified record as primary or secondary."
+          },
+          "unitFunction": {
+            "type": "string",
+            "enum": [
+              "residential",
+              "commercial",
+              "office",
+              "production",
+              "garage",
+              "other",
+              "unknown"
+            ],
+            "description": "Unit function; 'unknown' = none recorded (NULL), any other value excludes such rows. Garages only via 'garage'."
+          },
+          "buildingType": {
+            "type": "string",
+            "enum": [
+              "residential",
+              "commercial",
+              "industrial",
+              "transport",
+              "office",
+              "warehouse",
+              "education_sports",
+              "farm_utility",
+              "hospital",
+              "other_nonresidential",
+              "unknown"
+            ],
+            "description": "Building type (PKOB); 'unknown' = none recorded (NULL), any other value excludes such rows."
+          },
+          "ownershipType": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "land_ownership",
+                "perpetual_usufruct",
+                "cooperative_ownership",
+                "unit_sale",
+                "ownership",
+                "unit_ownership_with_appurtenant_right",
+                "building_ownership_with_appurtenant_right",
+                "unknown"
+              ]
+            },
+            "description": "Legal-right type (rodzaj prawa), multi-select; perpetual_usufruct = użytkowanie wieczyste; 'unknown' = none recorded."
+          },
+          "mpzpDesignation": {
+            "type": "string",
+            "description": "MPZP designation, exact token; comma = OR ('MN,MW'). 'unknown' = none recorded, unlike the code 'brakMPZPLubWZ' (no plan/WZ). Common: budownictwoMieszkanioweJednorodzinne, brakMPZPLubWZ, terenRolniczy, innyNiewymieniony, terenZabudowyUslugowej, terenDrogPublicznych, budownictwoMieszkanioweWielorodzinne, las, plus plan symbols (MN, MW, U, KD). Unknown codes are still sent, with a warning listing all codes."
+          },
+          "transactionType": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "free_market",
+                "auction",
+                "non_auction",
+                "subsidized",
+                "public_purpose",
+                "foreclosure",
+                "unknown"
+              ]
+            },
+            "description": "Multi-select. For market analysis ALWAYS set it to exclude non-market deeds (subsidized, foreclosure, public_purpose); rows with no type drop out unless 'unknown' is listed."
+          },
+          "rooms": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "1",
+                "2",
+                "3",
+                "4",
+                "5",
+                "6",
+                "7",
+                "8plus",
+                "unknown"
+              ]
+            },
+            "description": "Rooms (izby), residential units only; multi-select ('8plus' = 8 or more). 'unknown' = no count or 0; rows with no count drop out unless 'unknown' is listed."
+          },
+          "floor": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^(-?\\d+|\\d+plus|unknown)$"
+            },
+            "description": "Unit floor as recorded in RCN, multi-select: integers (counties number floors differently: ground floor is 1 in most, 0 in some; negatives = basement), 'Nplus' ('0plus' = ground and above), 'unknown' (none recorded). Not building storeys; rows with no floor drop out unless 'unknown' is listed."
+          },
+          "floodRisk": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "low",
+                "medium",
+                "high"
+              ]
+            },
+            "description": "Flood-hazard zone, multi-select: high ~1-in-10-year, medium ~1-in-100, low ~1-in-500. Mapped zones only; absence of a zone is never 'safe'."
+          },
+          "heritageStatus": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "listed",
+                "zone"
+              ]
+            },
+            "description": "Heritage listing, multi-select: listed = protected monument on the land; zone = protected urban layout or monument surroundings. Detected listings only; absence of a detection is never 'not listed'."
+          },
+          "landslideRisk": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "landslide",
+                "threatened"
+              ]
+            },
+            "description": "Landslide hazard, multi-select: landslide = mapped landslide area; threatened = area threatened by mass movements. Mapped areas only; absence of a zone is never 'safe'."
+          },
+          "minPrice": {
+            "type": "number",
+            "description": "Minimum price in PLN"
+          },
+          "maxPrice": {
+            "type": "number",
+            "description": "Maximum price in PLN"
+          },
+          "dateFrom": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "description": "Start date (YYYY-MM-DD)"
+          },
+          "dateTo": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "description": "End date (YYYY-MM-DD)"
+          },
+          "street": {
+            "type": "string",
+            "description": "Street name (partial match). Give the NOMINATIVE ('Karmelickiej' misses 'Karmelicka'); with buildingNumber, case and diacritics are ignored."
+          },
+          "buildingNumber": {
+            "type": "string",
+            "description": "Building number (e.g. '12A'). Needs location or street; with street, both on one address. An empty page may list nearby numbers."
+          },
+          "parcelId": {
+            "type": "string",
+            "description": "Exact parcel ID, copied from a search result's parcel_id field (e.g. '146518_8.0108.27'); '-' may replace '/'."
+          },
+          "latitude": {
+            "type": "number",
+            "minimum": 49,
+            "maximum": 55,
+            "description": "Latitude of the search point; pair with longitude. Replaces the place filters."
+          },
+          "longitude": {
+            "type": "number",
+            "minimum": 14,
+            "maximum": 25,
+            "description": "Longitude of the search point; pair with latitude."
+          },
+          "radiusKm": {
+            "type": "number",
+            "minimum": 0.1,
+            "maximum": 50,
+            "description": "Search radius in km around the point (default 2)."
+          },
+          "polygon": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "Polygon"
+              },
+              "coordinates": {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    }
+                  }
+                },
+                "minItems": 1
+              }
+            },
+            "required": [
+              "type",
+              "coordinates"
+            ],
+            "additionalProperties": false,
+            "description": "GeoJSON Polygon: [longitude, latitude] pairs, first and last point identical, max 500 vertices total. Replaces the point; of the place filters only location and street apply."
+          },
+          "minArea": {
+            "type": "number",
+            "description": "Minimum area in m²"
+          },
+          "maxArea": {
+            "type": "number",
+            "description": "Maximum area in m²"
+          },
+          "landUse": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "gruntyZabudowaneIZurbanizowane",
+                "gruntyRolne",
+                "gruntyLesne",
+                "terenyKomunikacyjne",
+                "inne",
+                "unknown"
+              ]
+            },
+            "description": "Land-use category, multi-select, case-sensitive (gruntyZabudowaneIZurbanizowane = built-up, gruntyRolne = agricultural, gruntyLesne = forest, terenyKomunikacyjne = transport); 'unknown' = none recorded (NULL), not 'no use'."
+          },
+          "buildingStoreys": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^(\\d+|\\d+plus|unknown)$"
+            },
+            "description": "Above-ground storeys, multi-select: integers, 'Nplus' ('3plus' = 3+), 'unknown' (no count). Single-building deeds only, so 'unknown' also covers multi-building deeds. Not the unit floor; rows with no count drop out unless 'unknown' is listed."
+          },
+          "minFootprintArea": {
+            "type": "number",
+            "description": "Minimum building footprint in m², summed over the transaction's buildings; measured rows only (absence = 'not measured', not 'no building'). Not usable area."
+          },
+          "maxFootprintArea": {
+            "type": "number",
+            "description": "Maximum building footprint in m²; same rules as minFootprintArea."
+          },
+          "excludeFractionalShares": {
+            "type": "boolean",
+            "default": false,
+            "description": "true = clean land prices: drops fractional ownership shares, whose price reflects the whole deed."
+          },
+          "limit": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 50,
+            "default": 10,
+            "description": "Number of results."
+          },
+          "sort": {
+            "type": "string",
+            "enum": [
+              "price",
+              "date",
+              "area",
+              "pricePerM2",
+              "district",
+              "rooms",
+              "floor"
+            ],
+            "description": "Sort by field, default date; a point is sorted by date only, a polygon takes no sort."
+          },
+          "order": {
+            "type": "string",
+            "enum": [
+              "asc",
+              "desc"
+            ],
+            "description": "Sort order, default desc; a polygon takes no order."
+          },
+          "page": {
+            "type": "number",
+            "minimum": 1,
+            "default": 1,
+            "description": "Page number; a point serves pages 1-10, a polygon 1-20."
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "compact",
+              "full"
+            ],
+            "description": "Row detail; compact by default, full = every recorded field."
+          },
+          "summaryOnly": {
+            "type": "boolean",
+            "description": "Aggregates only (total, median price/m² with sample size, period), no rows; cheapest call. limit/sort/page/format ignored."
+          },
+          "groupBy": {
+            "type": "string",
+            "enum": [
+              "year"
+            ],
+            "description": "Per-year series (median price/m², sample size, deed count; up to 20 years, default last 10) instead of rows. Same filters; one summary call."
+          }
+        },
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      }
+    }
+  ],
+  "constants": {
+    "pointExcludedParams": [
+      "location",
+      "teryt",
+      "street",
+      "buildingNumber",
+      "parcelId"
+    ],
+    "terytPattern": "^(\\d{2}|\\d{4}|\\d{6}|\\d{6}_\\d|\\d{6}_\\d\\.\\d{4})$",
+    "maxTerytCodes": 10
+  }
+}

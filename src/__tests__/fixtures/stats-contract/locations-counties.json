@@ -1,0 +1,16 @@
+[
+  {
+    "code": "9967",
+    "level": "county",
+    "name": "Powiat Kontraktowy A",
+    "parent_name": "Kontraktowe",
+    "typeName": null
+  },
+  {
+    "code": "9968",
+    "level": "county",
+    "name": "Powiat Kontraktowy B",
+    "parent_name": "Kontraktowe",
+    "typeName": null
+  }
+]

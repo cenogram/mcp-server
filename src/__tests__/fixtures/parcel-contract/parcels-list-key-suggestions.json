@@ -1,0 +1,22 @@
+{
+  "corpus_coverage": {
+    "as_of": "2000-01-01T00:00:00.000Z",
+    "basis": "cadastral_partial",
+    "counties": 1,
+    "held_parcels": 13,
+    "held_pct": 65,
+    "note": "We hold near-complete coverage of the cadastral register, though not the whole of it and not live. held_parcels counts the parcels with geometry we hold across the counties this query addresses; source_parcels is how many the official county packages list, measured on a fixed date per county. A complete-looking list, and truncated/has_more being false, only means nothing more matched what we hold as of that measurement.",
+    "source_parcels": 20
+  },
+  "data": [],
+  "hint": "Nie znaleźliśmy tego numeru przy tej ulicy — zapisane numery to m.in.: 52C.",
+  "pagination": {
+    "has_more": false,
+    "limit": 250
+  },
+  "suggestions": {
+    "building_numbers": [
+      "52C"
+    ]
+  }
+}

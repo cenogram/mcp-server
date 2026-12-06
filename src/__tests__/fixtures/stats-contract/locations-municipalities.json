@@ -1,0 +1,16 @@
+[
+  {
+    "code": "996707",
+    "level": "municipality",
+    "name": "Kontraktowo",
+    "parent_name": "Powiat Kontraktowy A",
+    "typeName": "gmina miejska"
+  },
+  {
+    "code": "996708",
+    "level": "municipality",
+    "name": "Wzorcowo",
+    "parent_name": "Powiat Kontraktowy A",
+    "typeName": "gmina wiejska"
+  }
+]

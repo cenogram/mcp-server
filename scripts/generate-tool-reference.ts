@@ -1,5 +1,5 @@
 // Generates TOOLS.md — the tool reference for the Cenogram MCP server — straight from the live
-// tool definitions in src/tools.ts, so the doc can never drift from the code.
+// tool definitions registered via src/tools.ts and src/tools/, so the doc can never drift from the code.
 //
 // How it works: registerTools() is the single source of truth. We hand it a *recording* server
 // that implements only `.tool(...)`, capturing each tool's name, description, input schema and
@@ -17,40 +17,8 @@ import { writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { registerTools } from "../src/tools.js";
-
-// A tool definition as captured from a server.tool(...) call.
-interface RecordedTool {
-  name: string;
-  description: string;
-  schema: Record<string, unknown> | undefined;
-  annotations: Record<string, unknown> | undefined;
-}
-
-// Minimal stand-in for McpServer that records tool definitions. server.tool has a few overloads:
-// (name, description, schema, annotations, cb) is the common one; annotations may be absent. We
-// scan positionally: string after the name is the description, the first plain object is the input
-// schema, a second plain object (if any) is the annotations, functions are handlers (ignored).
-class RecordingServer {
-  readonly tools: RecordedTool[] = [];
-
-  tool(...args: unknown[]): void {
-    const name = String(args[0] ?? "");
-    let i = 1;
-    let description = "";
-    if (typeof args[i] === "string") {
-      description = args[i] as string;
-      i++;
-    }
-    const schema =
-      args[i] && typeof args[i] === "object" ? (args[i] as Record<string, unknown>) : undefined;
-    if (schema) i++;
-    const annotations =
-      args[i] && typeof args[i] === "object" && typeof args[i] !== "function"
-        ? (args[i] as Record<string, unknown>)
-        : undefined;
-    this.tools.push({ name, description, schema, annotations });
-  }
-}
+import { HIDDEN_TOOLS } from "../src/tool-aliases.js";
+import { RecordingServer, type RecordedTool } from "../src/tool-manifest.js";
 
 // ── zod introspection (shallow, docs-grade) ─────────────────────────────────
 // We read zod internals (_def) rather than pull in zod-to-json-schema: the reference only needs a
@@ -120,6 +88,9 @@ function describeField(zt: unknown): FieldInfo {
       cur = zdef(cur)?.innerType;
     } else if (tn === "ZodNullable") {
       cur = zdef(cur)?.innerType;
+    } else if (tn === "ZodEffects" && (zdef(cur)?.effect as { type?: string } | undefined)?.type === "preprocess") {
+      // A preprocess step does not change the listed type, so document the schema behind it.
+      cur = zdef(cur)?.schema;
     } else {
       break;
     }
@@ -173,7 +144,8 @@ function main(): void {
   // registerTools expects an McpServer; the recorder implements the only method it calls (.tool).
   registerTools(server as unknown as Parameters<typeof registerTools>[0]);
 
-  const tools = server.tools;
+  // Same policy as tools/list: retired names stay callable but are not documented.
+  const tools = server.tools.filter((t) => !HIDDEN_TOOLS.has(t.name));
   if (tools.length === 0) throw new Error("No tools captured — registerTools contract changed?");
 
   const header = [
@@ -181,9 +153,9 @@ function main(): void {
     "",
     "> Auto-generated from the server's tool definitions by `npm run docs:generate`. Do not edit by hand.",
     "",
-    "8M+ verified real estate transactions from Poland's official RCN registry (Rejestr Cen",
+    "9M+ verified real estate transactions from Poland's official RCN registry (Rejestr Cen",
     "Nieruchomości) — transaction prices from notarial deeds, not asking prices. Data from 2003,",
-    "380 counties, refreshed roughly every two weeks.",
+    "380 counties, sources checked for updates daily.",
     "",
     `This reference lists the **${tools.length}** tools available by default. Additional`,
     "experimental tools may be enabled server-side and are intentionally not documented here.",

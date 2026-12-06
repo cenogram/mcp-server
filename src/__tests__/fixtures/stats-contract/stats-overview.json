@@ -1,0 +1,127 @@
+{
+  "byDistrict": [
+    {
+      "district": "miński",
+      "transaction_count": 8
+    },
+    {
+      "district": "Kontraktowo",
+      "transaction_count": 6
+    },
+    {
+      "district": "Seedowo",
+      "transaction_count": 6
+    },
+    {
+      "district": "Mława",
+      "transaction_count": 2
+    },
+    {
+      "district": "Próbkowo Dolne",
+      "transaction_count": 2
+    },
+    {
+      "district": "Łomianki",
+      "transaction_count": 2
+    },
+    {
+      "district": "Białołęka",
+      "transaction_count": 1
+    },
+    {
+      "district": "Bielany",
+      "transaction_count": 1
+    },
+    {
+      "district": "Błonie",
+      "transaction_count": 1
+    },
+    {
+      "district": "Kampinos",
+      "transaction_count": 1
+    },
+    {
+      "district": "Leszno",
+      "transaction_count": 1
+    },
+    {
+      "district": "Praga-Południe",
+      "transaction_count": 1
+    },
+    {
+      "district": "Stare Babice",
+      "transaction_count": 1
+    },
+    {
+      "district": "Ursynów",
+      "transaction_count": 1
+    },
+    {
+      "district": "Warszawa",
+      "transaction_count": 1
+    },
+    {
+      "district": "powiat kontraktowy A",
+      "transaction_count": 1
+    }
+  ],
+  "byMarketType": [
+    {
+      "label": "Secondary",
+      "total": 26,
+      "type": 2
+    },
+    {
+      "label": "Primary",
+      "total": 6,
+      "type": 1
+    }
+  ],
+  "byPropertyType": [
+    {
+      "label": "Unit",
+      "total": 19,
+      "type": 4
+    },
+    {
+      "label": "Land",
+      "total": 16,
+      "type": 1
+    },
+    {
+      "label": "Building",
+      "total": 1,
+      "type": 2
+    },
+    {
+      "label": "Developed land",
+      "total": 1,
+      "type": 3
+    }
+  ],
+  "counts": {
+    "addresses": 6,
+    "buildings": 4,
+    "parcels": 24,
+    "transactions": 37,
+    "units": 20
+  },
+  "dateRange": {
+    "max_date": "2025-08-21T00:00:00.000Z",
+    "min_date": "2019-11-27T00:00:00.000Z"
+  },
+  "prices": {
+    "avg_price": 558081,
+    "calculation": {
+      "excluded": [
+        "fractional_share",
+        "non_market_deeds"
+      ],
+      "price_basis": "market"
+    },
+    "max_price": 2500000,
+    "median_price": 465000,
+    "min_price": 20184,
+    "total": 32
+  }
+}

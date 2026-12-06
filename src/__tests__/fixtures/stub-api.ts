@@ -3,7 +3,7 @@
 // Matching strategy:
 // - byBearerToken: exact match on token (after "Bearer " prefix). Key = full token string.
 // - byOAuthUser: match on X-OAuth-User header (OAuth path uses X-OAuth-User + X-Internal-Auth,
-//   NOT Authorization - see api-client.ts:118-126).
+//   NOT Authorization - see buildHeaders in api-client/http.ts).
 // - default: fallback when no match. Loud failure body to surface test misconfig.
 import { createServer, type Server } from "node:http";
 

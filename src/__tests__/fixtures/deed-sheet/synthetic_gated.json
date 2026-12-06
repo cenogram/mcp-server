@@ -1,0 +1,34 @@
+{
+  "templateVersion": "2.2",
+  "case": "synthetic_gated",
+  "description": "Columns hidden by the account gate carry the marker in every row, also a numeric one (Transakcje: signature and its count; Obiekty: object id). The set is illustrative: the real one comes from gated_fields.",
+  "gatedColumns": ["tx.deed_signature","tx.same_signature_count","obj.id"],
+  "input": [
+    {"id":"SYN-G-1"},
+    {"id":"SYN-G-2"}
+  ],
+  "expected": {
+    "Transakcje": {
+      "headers": ["Lp.","Data aktu notarialnego","ID transakcji","Nr transakcji","Sygnatura aktu","Liczba transakcji w tym akcie","Rodzaj transakcji","Rynek","Cena transakcji brutto [zł]","VAT transakcji [zł]","Cena netto [zł]","Cena za m² [zł/m²]","Pow. podstawy ceny za m² [m²]","Suma pow. lokali [m²]","Pow. lokali z udziałem 1/1 [m²]","Pow. lokali z udziałem innym niż 1/1 [m²]","Suma pow. działek [m²]","Pow. działek z udziałem 1/1 [m²]","Pow. działek z udziałem innym niż 1/1 [m²]","Województwo","Powiat","Gmina","Nr obrębu","Obręb","Miejscowość","Ulica","Nr budynku","Sprzedający","Kupujący","Liczba nieruchomości","Typy nieruchomości","Rodzaje prawa","Udziały","Ceny nieruchomości brutto [zł]","VAT w nieruchomościach (suma) [zł]","Pow. gruntu z aktu [m²]","Liczba działek","ID działek","Działka: użytek","Działka: MPZP","Liczba budynków","Budynek: ID","Budynek: typ","Liczba lokali","ID lokali","Lokal: funkcja","Lokal: pow. przynależna [m²]","Lokal: izby","Lokal: piętro","Uwagi"],
+      "rows": [
+        [{"t":"n","v":"1"},{"t":"d","v":"2026-02-10"},{"t":"s","v":"SYN-G-1"},null,"GATED","GATED",{"t":"s","v":"wolny rynek"},{"t":"s","v":"rynek wtórny"},{"t":"n","v":"300000.00"},null,null,{"t":"n","v":"5940.59"},{"t":"n","v":"50.5"},{"t":"n","v":"50.5"},{"t":"n","v":"50.5"},{"t":"n","v":"0"},{"t":"n","v":"1000"},{"t":"n","v":"1000"},{"t":"n","v":"0"},{"t":"s","v":"małopolskie"},{"t":"s","v":"Kraków"},{"t":"s","v":"Kraków-Podgórze"},{"t":"s","v":"0053"},null,null,null,null,{"t":"s","v":"osoba fizyczna"},{"t":"s","v":"osoba fizyczna"},{"t":"n","v":"1"},{"t":"s","v":"lokalowa"},{"t":"s","v":"własność lokalu wraz z prawem związanym do nieruchomości wspólnej"},{"t":"s","v":"1/1"},{"t":"n","v":"300000.00"},null,null,{"t":"n","v":"1"},{"t":"s","v":"126104_9.0053.100"},null,null,{"t":"n","v":"0"},null,null,{"t":"n","v":"1"},{"t":"s","v":"126104_9.0053.100_BUD.U01_LOK"},{"t":"s","v":"mieszkalna"},null,{"t":"n","v":"3"},{"t":"n","v":"2"},null],
+        [{"t":"n","v":"2"},{"t":"d","v":"2026-02-10"},{"t":"s","v":"SYN-G-2"},null,"GATED","GATED",{"t":"s","v":"wolny rynek"},{"t":"s","v":"rynek wtórny"},{"t":"n","v":"180000.00"},null,null,{"t":"n","v":"428.57"},{"t":"n","v":"420"},null,null,null,{"t":"n","v":"420"},{"t":"n","v":"420"},{"t":"n","v":"0"},{"t":"s","v":"małopolskie"},{"t":"s","v":"Kraków"},{"t":"s","v":"Kraków-Podgórze"},{"t":"s","v":"0053"},null,null,null,null,{"t":"s","v":"osoba fizyczna"},{"t":"s","v":"osoba fizyczna"},{"t":"n","v":"1"},{"t":"s","v":"gruntowa niezabudowana"},{"t":"s","v":"własność nieruchomości gruntowej"},{"t":"s","v":"1/1"},{"t":"n","v":"180000.00"},null,{"t":"n","v":"420"},{"t":"n","v":"1"},{"t":"s","v":"126104_9.0053.101"},null,null,{"t":"n","v":"0"},null,null,{"t":"n","v":"0"},null,null,null,null,null,null]
+      ]
+    },
+    "Nieruchomości": {
+      "headers": ["Lp.","ID transakcji","Lp. nieruchomości","Typ nieruchomości","Rodzaj prawa","Udział","Cena nieruchomości brutto [zł]","VAT [zł]","Pow. gruntu z aktu","Jednostka wg pliku","Uwaga do powierzchni","Liczba działek","Liczba budynków","Liczba lokali"],
+      "rows": [
+        [{"t":"n","v":"1"},{"t":"s","v":"SYN-G-1"},{"t":"n","v":"1"},{"t":"s","v":"lokalowa"},{"t":"s","v":"własność lokalu wraz z prawem związanym do nieruchomości wspólnej"},{"t":"s","v":"1/1"},{"t":"n","v":"300000.00"},null,null,null,null,{"t":"n","v":"1"},{"t":"n","v":"0"},{"t":"n","v":"1"}],
+        [{"t":"n","v":"2"},{"t":"s","v":"SYN-G-2"},{"t":"n","v":"1"},{"t":"s","v":"gruntowa niezabudowana"},{"t":"s","v":"własność nieruchomości gruntowej"},{"t":"s","v":"1/1"},{"t":"n","v":"180000.00"},null,{"t":"n","v":"0.0420"},{"t":"s","v":"ha"},null,{"t":"n","v":"1"},{"t":"n","v":"0"},{"t":"n","v":"0"}]
+      ]
+    },
+    "Obiekty": {
+      "headers": ["Lp.","ID transakcji","Lp. nieruchomości","Typ obiektu","ID obiektu","Do sumowania","Powierzchnia","Jednostka wg pliku","Powierzchnia [m²]","Cena składowej [zł]","VAT [zł]","Miejscowość","Ulica","Nr budynku","Użytek gruntowy","Przeznaczenie MPZP","Typ budynku","Pow. użytkowa budynku","Jednostka pow. użytkowej","Funkcja lokalu","Pow. przynależna","Jednostka pow. przynależnej","Liczba izb","Piętro"],
+      "rows": [
+        [{"t":"n","v":"1"},{"t":"s","v":"SYN-G-1"},{"t":"n","v":"1"},{"t":"s","v":"działka"},"GATED",{"t":"s","v":"tak"},{"t":"n","v":"1000"},{"t":"s","v":"m2"},{"t":"n","v":"1000"},null,null,null,null,null,null,null,null,null,null,null,null,null,null,null],
+        [{"t":"n","v":"1"},{"t":"s","v":"SYN-G-1"},{"t":"n","v":"1"},{"t":"s","v":"lokal"},"GATED",{"t":"s","v":"tak"},{"t":"n","v":"50.5"},{"t":"s","v":"m2"},{"t":"n","v":"50.5"},null,null,null,null,null,null,null,null,null,null,{"t":"s","v":"mieszkalna"},null,null,{"t":"n","v":"3"},{"t":"n","v":"2"}],
+        [{"t":"n","v":"2"},{"t":"s","v":"SYN-G-2"},{"t":"n","v":"1"},{"t":"s","v":"działka"},"GATED",{"t":"s","v":"tak"},{"t":"n","v":"0.0420"},{"t":"s","v":"ha"},{"t":"n","v":"420"},null,null,null,null,null,null,null,null,null,null,null,null,null,null,null]
+      ]
+    }
+  }
+}

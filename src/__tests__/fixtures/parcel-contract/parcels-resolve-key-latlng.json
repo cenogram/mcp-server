@@ -1,0 +1,38 @@
+{
+  "as_of": "2000-01-01T00:00:00.000Z",
+  "corpus_coverage": {
+    "as_of": "2000-01-01T00:00:00.000Z",
+    "basis": "cadastral_partial",
+    "counties": null,
+    "held_parcels": null,
+    "held_pct": null,
+    "note": "We hold near-complete coverage of the cadastral register, though not the whole of it and not live. For an area query we cannot say how much of it this shape covers: sizing it needs county boundaries we do not hold, and counting from the result would silently skip any county that returned nothing because we hold nothing there. Address the query by teryt or location to get the numbers.",
+    "source_parcels": null
+  },
+  "coverage": "covered",
+  "matches": [
+    {
+      "area_m2": 410,
+      "centroid": {
+        "lat": 51.75560000002097,
+        "lng": 19.41199999999949
+      },
+      "county_code": "9967",
+      "district": "Bielany",
+      "has_geometry": true,
+      "id": "5eed0000-c703-4000-8000-000000000008",
+      "parcel_id": "996704_1.0003.9",
+      "parcel_key": "996704_1.0003.9",
+      "parcel_number": "9",
+      "precinct_code": "996704_1.0003",
+      "precinct_name": null,
+      "road_parcel": null
+    }
+  ],
+  "query": {
+    "lat": 51.7556,
+    "lng": 19.412,
+    "mode": "latlng"
+  },
+  "truncated": false
+}

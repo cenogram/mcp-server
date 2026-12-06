@@ -46,10 +46,8 @@ export const SOURCE_TOKENS = decode([
   "enRt",
   "cGtw",
   "Z3pt",
-  // Nature layer (forest + protected areas), as stems so inflected forms trip too, in both spellings
-  // and in English — the package is English, so an accidental leak most likely arrives translated.
-  // Deliberately NO bare three-letter acronym of the forestry data source: it collides with an
-  // unrelated public term another layer names legitimately, and a guard that cries wolf gets deleted.
+  // Nature source: stems so inflected forms trip too, in both spellings and in English (a leak most
+  // likely arrives translated). No bare three-letter acronym: it collides with an unrelated public term.
   "Z2Rvcw==",
   "Z2RvxZs=",
   "cmRscA==",
@@ -66,28 +64,18 @@ export const SOURCE_TOKENS = decode([
   "c3RhdGUgZm9yZXN0cw==",
   "Zm9yZXN0IGRhdGEgYmFuaw==",
   "Z2VuZXJhbCBkaXJlY3RvcmF0ZSBmb3IgZW52aXJvbm1lbnRhbCBwcm90ZWN0aW9u",
-  // The environmental agency's Polish name, as the invariant tail of it: the leading noun inflects
-  // ("Generalna/Generalnej Dyrekcja/Dyrekcji") and the regional bodies share the same tail, so one
-  // stem covers every form and both national and regional variants.
+  // Nature source authority, as the invariant tail of its name: the leading noun inflects and regional
+  // variants share the tail, so one stem covers every form.
   "b2Nocm9ueSBzcm9kb3dpc2th",
   "b2Nocm9ueSDFm3JvZG93aXNrYQ==",
-  // Subsurface layer (mining terrains + groundwater reservoirs): source-register and
-  // publisher acronyms, lowercase — the guard lowercases before matching.
+  // Subsurface source: register and publisher acronyms, lowercase (the guard lowercases before matching).
   "bWlkYXM=",
   "Z3p3cA==",
   "Y2JkZw==",
   "cGlnLXBpYg==",
-  // …and the full names those acronyms stand for, as stems, the same way the nature layer above
-  // does it: an acronym-only list is trivially bypassed by spelling the source out. Stems, because
-  // the leading noun inflects while the tail does not, so one stem covers every case form — and the
-  // tokens are the tails only, for the reason this whole file is encoded. English variants too:
-  // the package is English, so an accidental leak most likely arrives translated.
-  //
-  // The Polish name of the reservoir dataset is guarded by its own tail, NOT by the English
-  // "major groundwater reservoirs": that English phrase is what we deliberately publish (it names
-  // the RESULT, not the register), so guarding it would fire on our own tool description.
-  // Likewise NOT guarded: the mining-supervision authority. Its name is a field we intentionally
-  // return per terrain, so a guard on it would contradict the product decision.
+  // Full names of the acronyms above, as stems with English variants: an acronym-only list is bypassed
+  // by spelling the source out. Not guarded: phrases that appear in our own tool descriptions or
+  // in returned fields, since a guard on them would fire on the product's own output.
   "aW5zdHl0dXQgZ2VvbG9naWN6bg==",
   "Z2VvbG9naWNhbCBpbnN0aXR1dGU=",
   "ZGFueWNoIGdlb2xvZ2ljem4=",
@@ -95,8 +83,7 @@ export const SOURCE_TOKENS = decode([
   "d29kIHBvZHppZW1u",
   "d8OzZCBwb2R6aWVtbg==",
   "Ym9nYWN0dyBtaW5lcmFsbg==",
-  // Roads layer: the national road-administration authority whose network we read. We publish the
-  // measured distance and the road's own class, never who supplied the geometry.
+  // Roads source authority.
   "Z2Rka2lh",
 ]);
 
@@ -116,14 +103,11 @@ export const NOTATION_TOKENS = decode([
   "cHJhd28gYnVkb3dsYW5l",
   "aW5zcGlyZQ==",
   "d2Zz",
-  // The forest inventory's unit of division (stem — it inflects). Not a name, but nobody outside that
-  // dataset calls a patch of woodland this, so quoting it back names the source as surely as the source
-  // would. Two stems, because the genitive plural swaps the final letter for a diacritic one and the
-  // ASCII stem stops matching there.
+  // Nature source term for a unit of division (stem: it inflects). Two stems, because the genitive
+  // plural swaps the final letter for a diacritic one and the ASCII stem stops matching there.
   "d3lkemllbGVu",
   "d3lkemllbGXFhA==",
-  // Roads layer: the source dataset's own layer codes for a carriageway and for a road centreline.
-  // Four letters that mean nothing outside that dataset, so quoting one back names the dataset.
+  // Roads source layer codes: four letters with no meaning outside that dataset.
   "c2tqeg==",
   "c3Vsbg==",
 ]);
@@ -134,12 +118,10 @@ export const INTERNAL_FIELD_TOKENS = decode([
   "cGFyY2VsX3JlZg==",
   "YXJlYV9nZW9tX20y",
   "aHNf",
-  // The forest source's own record key, which we store and never surface.
+  // Nature source record key.
   "YWRyX2Zvcg==",
-  // Roads layer: the source dataset's attribute names (management category, road class, carriageway
-  // width, lane count) and its record key, plus our own derived per-parcel column. We publish the
-  // road class as a value; the column names stay ours. The record key would also trip the source stem
-  // in the group above — listed here too, so narrowing that stem cannot silently uncover it.
+  // Roads source attribute names and record key, plus a derived per-parcel column. The record key is
+  // listed here too, so narrowing the source stem in the group above cannot silently uncover it.
   "a2F0X3phcnphZHphbmlh",
   "a2xhc2FfZHJvZ2k=",
   "c3plcl9uYXdpZXJ6Y2huaQ==",
@@ -148,11 +130,28 @@ export const INTERNAL_FIELD_TOKENS = decode([
   "cGFyY2VsX3JvYWRfYWNjZXNz",
 ]);
 
+/** Record field names that stay ours; scanned across the whole package. */
+export const DEED_FIELD_TOKENS = decode([
+  "dmVyc2lvbl9iYXNpcw==",
+  "dHJhY2tfY2hvaWNl",
+  "c2NoZW1hX3ZlcnNpb24=",
+  "bGFuZF9hcmVhX2tpbmQ=",
+]);
+
+/** Too short or too common to scan text for, so the deed fixture guard matches them in keys and descriptions only. */
+export const DEED_FIXTURE_TOKENS = decode([
+  "dHJhY2s=",
+  "X3Jhdw==",
+  "Y291bnR5IGZpbGU=",
+  "Y2l0eSBmaWxl",
+]);
+
 export const ALL_GUARD_TOKENS = [
   ...PLATFORM_TOKENS,
   ...SOURCE_TOKENS,
   ...NOTATION_TOKENS,
   ...INTERNAL_FIELD_TOKENS,
+  ...DEED_FIELD_TOKENS,
 ];
 
 /**
@@ -197,3 +196,18 @@ export const GUARD_PATTERN = new RegExp(
 /** The first guarded term in `text`, or null. Use over a substring loop: it honours boundaries. */
 export const findGuardToken = (text: string): string | null =>
   text.match(GUARD_PATTERN)?.[0] ?? null;
+
+/**
+ * Wire-level switch codes that must not reach a user's text. Not part of the scanned groups: the sources
+ * that read them name them by necessity.
+ */
+const [DEED_SWITCH_MODE, AREA_REPORT_SWITCH_MODE, SWITCH_DELIVERY_TERM, SWITCH_SUFFIX, DEED_SWITCH_ENV] = decode([
+  "ZGVlZC1yZWNvcmQtZGlzYWJsZWQ=",
+  "YXJlYS1yZXBvcnQtYXBpLWRpc2FibGVk",
+  "ZGVsaXZlcnktY29kZQ==",
+  "LWRpc2FibGVk",
+  "REVFRF9SRUNPUkQ=",
+]) as [string, string, string, string, string];
+export { DEED_SWITCH_MODE, AREA_REPORT_SWITCH_MODE, SWITCH_DELIVERY_TERM };
+/** A user's text for a switched-off layer: none of the switch codes, and not the credit footer either. */
+export const SWITCH_LEAK_PATTERN = new RegExp(`${escape(SWITCH_SUFFIX)}|${escape(DEED_SWITCH_ENV)}|API tokens`);

@@ -1,0 +1,38 @@
+{
+  "data": [
+    {
+      "date_from": "2024-03-12",
+      "date_to": "2025-08-21",
+      "gmina": {
+        "name": "Kontraktowo",
+        "teryt": "996707",
+        "transactions": 6
+      },
+      "name": "Kontraktowo",
+      "price_samples": 6,
+      "rcn_district": true,
+      "transactions": 6
+    },
+    {
+      "date_from": "2025-05-14",
+      "date_to": "2025-06-02",
+      "gmina": null,
+      "name": "Próbkowo Dolne",
+      "price_samples": 1,
+      "rcn_district": true,
+      "transactions": 2
+    },
+    {
+      "date_from": null,
+      "date_to": null,
+      "gmina": null,
+      "name": "Nieznane Osiedle",
+      "price_samples": 0,
+      "rcn_district": false,
+      "transactions": 0
+    }
+  ],
+  "meta": {
+    "total": 3
+  }
+}

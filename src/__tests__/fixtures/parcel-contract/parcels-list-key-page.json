@@ -1,0 +1,40 @@
+{
+  "corpus_coverage": {
+    "as_of": "2000-01-01T00:00:00.000Z",
+    "basis": "cadastral_partial",
+    "counties": 1,
+    "held_parcels": 13,
+    "held_pct": 65,
+    "note": "We hold near-complete coverage of the cadastral register, though not the whole of it and not live. held_parcels counts the parcels with geometry we hold across the counties this query addresses; source_parcels is how many the official county packages list, measured on a fixed date per county. A complete-looking list, and truncated/has_more being false, only means nothing more matched what we hold as of that measurement.",
+    "source_parcels": 20
+  },
+  "data": [
+    {
+      "address_source": "none",
+      "building_number": null,
+      "district": "Praga-Południe",
+      "id": "5eed0000-c703-4000-8000-000000000001",
+      "lat": 51.750700000020935,
+      "lng": 19.40149999999951,
+      "parcel_id": "996701_8.0605.27",
+      "parcel_key": "996701_8.0605.27",
+      "street": null
+    },
+    {
+      "address_source": "none",
+      "building_number": null,
+      "district": null,
+      "id": "5eed0000-c703-4000-8000-000000000002",
+      "lat": 51.75140000002095,
+      "lng": 19.402999999999512,
+      "parcel_id": "996701_8.0605.31",
+      "parcel_key": "996701_8.0605.31",
+      "street": null
+    }
+  ],
+  "pagination": {
+    "has_more": true,
+    "limit": 2,
+    "next_cursor": "cDI6NWVlZDAwMDAtYzcwMy00MDAwLTgwMDAtMDAwMDAwMDAwMDAy"
+  }
+}
