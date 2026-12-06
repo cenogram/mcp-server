@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { DEED_SWITCH_MODE } from "./guard-tokens.js";
 
 const { mockFetch } = vi.hoisted(() => ({
   mockFetch: vi.fn(),
@@ -52,7 +53,7 @@ describe("api-client", () => {
   });
 
   it("getTransactions passes page, and the summary call does not carry it", async () => {
-    const ok = { ok: true, json: () => Promise.resolve({ data: [], pagination: {}, summary: null }) };
+    const ok = { ok: true, json: () => Promise.resolve({ data: [], pagination: {}, total: 0 }) };
     mockFetch.mockResolvedValueOnce(ok).mockResolvedValueOnce(ok);
 
     const { getTransactions, getTransactionsSummary } = await import("../api-client.js");
@@ -320,6 +321,72 @@ describe("api-client", () => {
     expect((err as InstanceType<typeof ApiHttpError>).mode).toBe("feature-disabled");
   });
 
+  it("getTransactionProperties reads the per-transaction properties route and returns the body as is", async () => {
+    const id = "0a1b2c3d-0000-4000-8000-000000000001";
+    const body = { data: { id, state: "not_loaded", properties: [] }, gated_fields: ["objects.registry_id"] };
+    mockFetch.mockResolvedValueOnce({ ok: true, json: () => Promise.resolve(body) });
+
+    const { getTransactionProperties } = await import("../api-client.js");
+    const res = await getTransactionProperties(id, `cngrm_${"a".repeat(32)}`);
+
+    const url = new URL(mockFetch.mock.calls[0]![0] as string);
+    expect(url.pathname).toBe(`/api/v1/transactions/${id}/properties`);
+    expect(url.search).toBe("");
+    expect(mockFetch.mock.calls[0]![1]).not.toHaveProperty("method");
+    expect(res.data).toEqual(body);
+  });
+
+  it("getTransactionProperties: an unknown transaction comes back as null data, not an error", async () => {
+    mockFetch.mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ data: null, gated_fields: [] }) });
+
+    const { getTransactionProperties } = await import("../api-client.js");
+    const res = await getTransactionProperties("0a1b2c3d-0000-4000-8000-000000000002");
+    expect(res.data).toEqual({ data: null, gated_fields: [] });
+  });
+
+  it("getTransactionProperties: a 503 body keeps its mode on the error", async () => {
+    mockFetch.mockResolvedValueOnce({
+      ok: false,
+      status: 503,
+      json: () => Promise.resolve({ error: "Service Unavailable", mode: DEED_SWITCH_MODE }),
+    });
+
+    const { getTransactionProperties, ApiHttpError } = await import("../api-client.js");
+    const err = await getTransactionProperties("0a1b2c3d-0000-4000-8000-000000000003", `cngrm_${"a".repeat(32)}`).catch((e: Error) => e);
+    expect(err).toBeInstanceOf(ApiHttpError);
+    expect((err as InstanceType<typeof ApiHttpError>).status).toBe(503);
+    expect((err as InstanceType<typeof ApiHttpError>).mode).toBe(DEED_SWITCH_MODE);
+  });
+
+  it("getDeveloperInvestments hits the collection endpoint with only the params that were given", async () => {
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      json: () => Promise.resolve({ locked: false, data: [] }),
+    });
+
+    const { getDeveloperInvestments } = await import("../api-client.js");
+    await getDeveloperInvestments({ location: "Kraków", street: "Złota", investmentId: 41, limit: 10, cursor: "abc" });
+
+    const url = new URL(mockFetch.mock.calls[0]![0] as string);
+    expect(url.pathname).toBe("/api/v1/developer-investments");
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      location: "Kraków", street: "Złota", investmentId: "41", limit: "10", cursor: "abc",
+    });
+  });
+
+  it("getDeveloperInvestments sends a circle as lat, lng and radiusKm", async () => {
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      json: () => Promise.resolve({ locked: false, data: [] }),
+    });
+
+    const { getDeveloperInvestments } = await import("../api-client.js");
+    await getDeveloperInvestments({ lat: 50.06, lng: 19.94, radiusKm: 3 });
+
+    const url = new URL(mockFetch.mock.calls[0]![0] as string);
+    expect(Object.fromEntries(url.searchParams)).toEqual({ lat: "50.06", lng: "19.94", radiusKm: "3" });
+  });
+
   it("getTransactionPlanning hits the per-transaction planning endpoint and passes the three-state body through", async () => {
     const body = {
       data: [{
@@ -445,7 +512,8 @@ describe("api-client", () => {
     expect(message).toContain("balance: 12, this call costs: 45");
     expect(message).toContain("Free tools that still work: list_locations");
     expect(message).toContain("Balance restores from 2026-10-30 14:05 UTC");
-    expect(message).toContain("The current balance is used up; it goes back to 50 from 2026-10-30.");
+    expect(message).not.toContain("The current balance is used up");
+    expect(message).toContain("Your plan and token balance: https://cenogram.pl/ustawienia?src=mcpstdio-402#plan");
   });
 
   it("402 error handles missing json body gracefully", async () => {
@@ -521,14 +589,138 @@ describe("api-client", () => {
     });
   });
 
+  describe("body tokens of 429/502/504 answers", () => {
+    const REPORT_ID = "0123456789abcdef0123456789abcdef";
+    const answer = (status: number, body: unknown, headers: Record<string, string> = {}) => ({
+      ok: false,
+      status,
+      headers: { get: (h: string) => headers[h] ?? null },
+      json: () => Promise.resolve(body),
+    });
+    const failure = async (status: number, body: unknown, headers?: Record<string, string>) => {
+      mockFetch.mockResolvedValueOnce(answer(status, body, headers));
+      const { fetchApiPost, ApiHttpError } = await import("../api-client.js");
+      const err = await fetchApiPost("/api/v1/area-reports", {}).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(ApiHttpError);
+      return err as InstanceType<typeof ApiHttpError>;
+    };
+
+    it("keeps code and report_id of a 429, with the generic message", async () => {
+      const err = await failure(429, { code: "area_report_in_progress", report_id: REPORT_ID }, { "Retry-After": "20" });
+      expect(err.bodyCode).toBe("area_report_in_progress");
+      expect(err.reportId).toBe(REPORT_ID);
+      expect(err.retryAfterSeconds).toBe(20);
+      expect(err.message).toContain("Too many requests");
+    });
+
+    it("reads Retry-After on a 502 and keeps code, reason and report_id", async () => {
+      const err = await failure(502, { error: "Bad Gateway", code: "area_report_failed", reason: "error", report_id: REPORT_ID }, { "Retry-After": "180" });
+      expect(err.retryAfterSeconds).toBe(180);
+      expect([err.bodyCode, err.reason, err.reportId]).toEqual(["area_report_failed", "error", REPORT_ID]);
+    });
+
+    it("drops fields that are not well-formed tokens", async () => {
+      const err = await failure(504, { code: "Not A Token!", reason: "x".repeat(200), report_id: "../../etc" });
+      expect([err.bodyCode, err.reason, err.reportId]).toEqual([undefined, undefined, undefined]);
+    });
+
+    it("tolerates a 429 whose body is not JSON", async () => {
+      mockFetch.mockResolvedValueOnce({ ok: false, status: 429, headers: { get: () => null }, json: () => Promise.reject(new Error("not json")) });
+      const { fetchApi } = await import("../api-client.js");
+      await expect(fetchApi("/api/stats")).rejects.toThrow("Too many requests");
+    });
+
+    it("raises ApiHttpError 429 when the body is JSON null", async () => {
+      const err = await failure(429, null, { "Retry-After": "7" });
+      expect(err.status).toBe(429);
+      expect(err.retryAfterSeconds).toBe(7);
+    });
+
+    it.each([[500], [404]])("raises ApiHttpError %i when the body is JSON null", async (status) => {
+      const err = await failure(status, null);
+      expect(err.status).toBe(status);
+    });
+  });
+
+  it("returns a 202 body to the caller like any success", async () => {
+    const pending = { report_id: "0123456789abcdef0123456789abcdef", status: "pending", retry_after_seconds: 20 };
+    mockFetch.mockResolvedValueOnce({ ok: true, status: 202, headers: { get: () => null }, json: () => Promise.resolve(pending) });
+    const { fetchApiPost } = await import("../api-client.js");
+    const { data, creditInfo } = await fetchApiPost("/api/v1/area-reports", { reportId: pending.report_id });
+    expect(data).toEqual(pending);
+    expect(creditInfo).toBeNull();
+  });
+
   it("throws on timeout", async () => {
     mockFetch.mockImplementationOnce(
       () => new Promise((_, reject) => setTimeout(() => reject(new DOMException("aborted", "AbortError")), 50)),
     );
 
-    const { fetchApi } = await import("../api-client.js");
-    await expect(fetchApi("/api/stats")).rejects.toThrow();
+    const { fetchApi, isExpectedApiError } = await import("../api-client.js");
+    const err = await fetchApi("/api/stats").catch((e: unknown) => e);
+    expect((err as Error).message).toBe(
+      "The Cenogram API did not answer within 15 s. Narrow the query (add a location, teryt or date range) and retry.",
+    );
+    expect(isExpectedApiError(err)).toBe(true);
   }, 15_000);
+
+  it("GET waits past the server query limit and aborts at 15 s", async () => {
+    vi.useFakeTimers();
+    try {
+      let signal: AbortSignal | undefined;
+      mockFetch.mockImplementationOnce((_url: string, init: { signal: AbortSignal }) => {
+        signal = init.signal;
+        return new Promise((_, reject) =>
+          init.signal.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError"))),
+        );
+      });
+      const { fetchApi } = await import("../api-client.js");
+      const pending = fetchApi("/api/parcels");
+      const settled = expect(pending).rejects.toThrow();
+      await vi.advanceTimersByTimeAsync(10_500);
+      expect(signal?.aborted).toBe(false);
+      await vi.advanceTimersByTimeAsync(4_600);
+      expect(signal?.aborted).toBe(true);
+      await settled;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("fetchApiPost reports its own timeout limit in seconds", async () => {
+    mockFetch.mockImplementationOnce(
+      (_url: string, init: { signal: AbortSignal }) =>
+        new Promise((_, reject) => init.signal.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")))),
+    );
+
+    const { fetchApiPost, isExpectedApiError } = await import("../api-client.js");
+    const err = await fetchApiPost("/api/x", {}, undefined, 40).catch((e: unknown) => e);
+    expect((err as Error).message).toMatch(/^The Cenogram API did not answer within 1 s\. Narrow the query/);
+    expect(isExpectedApiError(err)).toBe(true);
+  });
+
+  it.each([
+    [403, "record_pool_exhausted", true],
+    [403, "email_not_verified", true],
+    [403, "something_else", false],
+    [503, "record_pool_busy", true],
+    [503, "data_unavailable", false],
+    [500, "record_pool_busy", false],
+  ])("isExpectedApiError for %i %s is %s", async (status, error, expected) => {
+    mockFetch.mockResolvedValueOnce({ ok: false, status, headers: { get: () => (status === 503 ? "1" : null) }, json: () => Promise.resolve({ error }) });
+    const { fetchApi, isExpectedApiError, ApiHttpError } = await import("../api-client.js");
+    const err = await fetchApi("/api/transactions").catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ApiHttpError);
+    expect(isExpectedApiError(err)).toBe(expected);
+  });
+
+  it("passes a non-abort network error through unchanged", async () => {
+    mockFetch.mockRejectedValueOnce(new TypeError("fetch failed"));
+    const { fetchApiPost, isExpectedApiError } = await import("../api-client.js");
+    const err = await fetchApiPost("/api/x", {}).catch((e: unknown) => e);
+    expect((err as Error).message).toBe("fetch failed");
+    expect(isExpectedApiError(err)).toBe(false);
+  });
 
   it("getPriceHistogram passes bins and max", async () => {
     mockFetch.mockResolvedValueOnce({
@@ -572,6 +764,18 @@ describe("api-client", () => {
     expect(urls[1]!.searchParams.get("dateTo")).toBe("2026-10-23");
     expect(urls[2]!.searchParams.has("dateFrom")).toBe(false);
     expect(urls[2]!.searchParams.get("dateTo")).toBe("2026-10-23");
+  });
+
+  it("getPricePerM2 forwards teryt and omits it when absent", async () => {
+    mockFetch.mockResolvedValue({ ok: true, json: () => Promise.resolve([]) });
+
+    const { getPricePerM2 } = await import("../api-client.js");
+    await getPricePerM2(undefined, { dateTo: "2026-10-23", teryt: "146505" });
+    await getPricePerM2(undefined, { dateTo: "2026-10-23" });
+
+    const urls = mockFetch.mock.calls.map((c) => new URL(c[0] as string));
+    expect(urls[0]!.searchParams.get("teryt")).toBe("146505");
+    expect(urls[1]!.searchParams.has("teryt")).toBe(false);
   });
 
   it("getDistricts calls correct endpoint", async () => {
@@ -742,6 +946,38 @@ describe("api-client", () => {
     expect(url).toContain("dateFrom=2024-01-01");
   });
 
+  it("getTransactionsSummary forwards groupBy=year, getTransactions does not", async () => {
+    // One body serves both calls, so it carries the shapes of the series and of the rows page.
+    mockFetch.mockResolvedValue({
+      ok: true,
+      json: () => Promise.resolve({
+        median_price_m2: 15000, avg_area: 55, total: 100, by_year: [], by_year_period: {}, data: [], pagination: {},
+      }),
+    });
+
+    const { getTransactions, getTransactionsSummary } = await import("../api-client.js");
+    await getTransactionsSummary({ district: "Mokotów", dateFrom: "2020-01-01", groupBy: "year" });
+    await getTransactions({ district: "Mokotów", groupBy: "year" });
+
+    const summaryUrl = mockFetch.mock.calls[0]![0] as string;
+    expect(summaryUrl).toContain("/api/v1/transactions/summary");
+    expect(summaryUrl).toContain("groupBy=year");
+    expect(summaryUrl).toContain("dateFrom=2020-01-01");
+    expect(mockFetch.mock.calls[1]![0] as string).not.toContain("groupBy");
+  });
+
+  it("getTransactionsSummary omits groupBy when not requested", async () => {
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      json: () => Promise.resolve({ median_price_m2: 15000, avg_area: 55, total: 100 }),
+    });
+
+    const { getTransactionsSummary } = await import("../api-client.js");
+    await getTransactionsSummary({ district: "Mokotów" });
+
+    expect(mockFetch.mock.calls[0]![0] as string).not.toContain("groupBy");
+  });
+
   it("getTransactionsSummary forwards floodRisk, heritageStatus, buildingNumber, parcelId (count must match filtered rows)", async () => {
     mockFetch.mockResolvedValueOnce({
       ok: true,
@@ -864,6 +1100,37 @@ describe("api-client", () => {
     await expect(fetchApiPost("/api/test", {})).rejects.toThrow("Insufficient API tokens");
   });
 
+  it("searchByPolygon relays the API message on a polygon search timeout", async () => {
+    mockFetch.mockResolvedValueOnce({
+      ok: false,
+      status: 504,
+      headers: new Headers(),
+      json: () => Promise.resolve({ statusCode: 504, error: "Gateway Timeout", message: "Query exceeded the time limit. Draw a smaller polygon.", reason: "timeout" }),
+    });
+
+    const { searchByPolygon } = await import("../api-client.js");
+    await expect(searchByPolygon({
+      polygon: { type: "Polygon", coordinates: [[[21, 52], [21.01, 52], [21.01, 52.01], [21, 52.01], [21, 52]]] },
+    })).rejects.toThrow("Query exceeded the time limit. Draw a smaller polygon.");
+  });
+
+  it("searchByPolygon relays the API message and keeps Retry-After on a 503 timeout", async () => {
+    mockFetch.mockResolvedValueOnce({
+      ok: false,
+      status: 503,
+      headers: new Headers({ "Retry-After": "30" }),
+      json: () => Promise.resolve({ statusCode: 503, error: "Service Unavailable", message: "Query exceeded the time limit. Draw a smaller polygon.", reason: "timeout", retry_after_seconds: 30 }),
+    });
+
+    const { searchByPolygon, ApiHttpError } = await import("../api-client.js");
+    const err = await searchByPolygon({
+      polygon: { type: "Polygon", coordinates: [[[21, 52], [21.01, 52], [21.01, 52.01], [21, 52.01], [21, 52]]] },
+    }).catch((e) => e);
+    expect(err).toBeInstanceOf(ApiHttpError);
+    expect(err.message).toBe("Query exceeded the time limit. Draw a smaller polygon. Retry after 30 s if needed.");
+    expect(err.retryAfterSeconds).toBe(30);
+  });
+
   it("fetchApiPost returns creditInfo from headers", async () => {
     mockFetch.mockResolvedValueOnce({
       ok: true,
@@ -889,6 +1156,26 @@ describe("api-client", () => {
     expect(url).toContain("/api/v1/parcels/search");
     expect(url).toContain("q=146518");
     expect(url).toContain("limit=5");
+  });
+
+  it("getParcelReport puts preset on the URL only when given, so the default call is unchanged", async () => {
+    const ok = { ok: true, json: () => Promise.resolve({ coverage: "covered" }) };
+    mockFetch.mockResolvedValue(ok);
+
+    const { getParcelReport } = await import("../api-client.js");
+    await getParcelReport("142907_2.0014.342/5", "key");
+    await getParcelReport("142907_2.0014.342/5", "key", "zoning");
+    await getParcelReport("142907_2.0014.342/5", "key", "full");
+    await getParcelReport("142907_2.0014.342/5", "key", "mpzp");
+    await getParcelReport("142907_2.0014.342/5", "key", "land_class");
+
+    const [plain, zoning, full, mpzp, landClass] = mockFetch.mock.calls.map((c) => c[0] as string);
+    expect(plain).toContain("/api/v1/parcels/142907_2.0014.342-5/report");
+    expect(plain).not.toContain("?");
+    expect(zoning).toContain("/api/v1/parcels/142907_2.0014.342-5/report?preset=zoning");
+    expect(full).toContain("/report?preset=full");
+    expect(mpzp).toContain("/api/v1/parcels/142907_2.0014.342-5/report?preset=mpzp");
+    expect(landClass).toContain("/api/v1/parcels/142907_2.0014.342-5/report?preset=land_class");
   });
 
   it("resolveParcel builds correct URL and omits empty params", async () => {
@@ -942,6 +1229,29 @@ describe("api-client", () => {
     const body = JSON.parse(opts.body as string) as Record<string, unknown>;
     expect(body.propertyType).toBe(4);
     expect(body.minPrice).toBe(300000);
+  });
+
+  it.each([
+    [{ limit: 3000 }, { limit: 100 }],
+    [{ limit: 101 }, { limit: 100 }],
+    [{ limit: 100 }, { limit: 100 }],
+    [{ limit: 7 }, { limit: 7 }],
+    [{ limit: 50, page: 3 }, { limit: 50, page: 3 }],
+    [{}, {}],
+  ])("searchByPolygon sends %j as %j and never a limit above 100", async (given, sent) => {
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      json: () => Promise.resolve({ type: "FeatureCollection", features: [], total: 0, truncated: false }),
+    });
+
+    const { searchByPolygon } = await import("../api-client.js");
+    await searchByPolygon({
+      polygon: { type: "Polygon", coordinates: [[[21, 52], [21.01, 52], [21.01, 52.01], [21, 52.01], [21, 52]]] },
+      ...given,
+    });
+
+    const body = JSON.parse((mockFetch.mock.calls[0]![1] as RequestInit).body as string) as Record<string, unknown>;
+    expect({ limit: body.limit, page: body.page }).toEqual({ limit: undefined, page: undefined, ...sent });
   });
 
   it("searchByPolygon forwards ownershipType in the POST body", async () => {
@@ -1005,7 +1315,7 @@ describe("api-client", () => {
     const oauthKey = encodeOAuthCtx("u1", "g1");
     const err = await getStats(oauthKey).catch((e: Error) => e);
     expect((err as Error).message).toContain("Connection to Cenogram expired");
-    expect((err as Error).message).toContain("disconnect and reconnect");
+    expect((err as Error).message).toContain("disconnect Cenogram and connect it again");
   });
 
   it("401 + API key: prompts to check the API key in account settings", async () => {
@@ -1229,6 +1539,55 @@ describe("api-client", () => {
       const text = formatLocationError("get_demographics", { location: "Krowodrza" }, err)!;
       expect(text).toContain('list_locations(search="Krowodrza")');
       expect(text).not.toContain("/api/");
+    });
+
+    describe("a body with a full page of candidates", () => {
+      const row = (i: number) => ({ code: `06180${i}`, name: `Gmina ${i}`, typeName: "gmina wiejska", level: "municipality", parent_name: "Puławski" });
+      const ambiguous = (n: number, error = "Ambiguous location: Dąbrowa — 9 municipalities share this name: 061800, 061801, 061802, and 6 more. Pass teryt=<code> instead.") => ({
+        error,
+        candidates: Array.from({ length: n }, (_, i) => row(i)),
+        hint: "Pass the code of the unit you mean as teryt=.",
+      });
+      const failWith = async (body: unknown) => {
+        mockFetch.mockResolvedValueOnce({ ok: false, status: 400, json: () => Promise.resolve(body) });
+        const { getRentalYield } = await import("../api-client.js");
+        return (await getRentalYield({ location: "Dąbrowa" }, `cngrm_${"a".repeat(32)}`).catch((e: Error) => e)) as InstanceType<typeof import("../api-client.js").ApiHttpError>;
+      };
+
+      it("marks five rows as capped and the formatted error says more may exist", async () => {
+        const err = await failWith(ambiguous(5));
+        expect(err.candidates).toHaveLength(5);
+        expect(err.candidatesCapped).toBe(true);
+        const { formatLocationError } = await import("../location-errors.js");
+        expect(formatLocationError("get_rental_yield", { location: "Dąbrowa" }, err)).toContain('More matches may exist: list_locations(search="Dąbrowa")');
+      });
+
+      it("does not mark four rows, and says nothing about more", async () => {
+        const err = await failWith(ambiguous(4));
+        expect(err.candidatesCapped).toBe(false);
+        const { formatLocationError } = await import("../location-errors.js");
+        expect(formatLocationError("get_rental_yield", { location: "Dąbrowa" }, err)).not.toContain("More matches");
+      });
+
+      it("keeps the list when the sentence is too long to relay and the API sent none that fits", async () => {
+        const err = await failWith(ambiguous(5, `Ambiguous location: Dąbrowa ${"x".repeat(520)}`));
+        expect(err.detail).toBeUndefined();
+        expect(err.candidates).toHaveLength(5);
+        const { formatLocationError } = await import("../location-errors.js");
+        const text = formatLocationError("get_rental_yield", { location: "Dąbrowa" }, err)!;
+        expect(text.split("\n")[0]).toBe("Invalid request: ambiguous location.");
+        expect(text).toContain('get_rental_yield(teryt="061800")');
+      });
+    });
+
+    it("prints the name the API echoed on one line, without markup", async () => {
+      const { formatLocationError } = await import("../location-errors.js");
+      const name = "Kro\n\nwodrza<b>";
+      const detail = `Unknown location: ${name}. Look up the code with /api/locations?search=<fragment> (free, returns a TERYT code to pass as teryt=), or pass a 4-digit county TERYT directly.`;
+      const text = formatLocationError("get_demographics", { location: name }, { status: 404, detail, hint: undefined, candidates: undefined })!;
+      expect(text).toContain("Unknown location: Kro wodrzab.");
+      expect(text).toContain('list_locations(search="Kro wodrzab")');
+      expect(text.split("\n")).toHaveLength(1);
     });
 
     it("relays a 400 hint on the error for the tool layer to reword", async () => {

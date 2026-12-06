@@ -9,6 +9,7 @@ import { fetch } from "undici";
 import { registerTools, experimentalToolsEnabled } from "./tools.js";
 import { dispatchAuth, sanitizeForLog } from "./auth-dispatch.js";
 import { requestContext } from "./request-context.js";
+import { hideToolsFromList, wrapTransportForAliases } from "./tool-aliases.js";
 import { signupUrl } from "./error-messages.js";
 import { channelSrc, isHttpMode } from "./transport-mode.js";
 import { FAVICON_ICO, FAVICON_SVG } from "./favicon.js";
@@ -45,41 +46,41 @@ try {
  * except those tags, so a tag written as a literal is silently wrong for one of them.
  */
 export function serverInstructions(): string {
+  // Order = priority: Claude Code cuts `instructions` at 4096 chars, so the rules that must reach the agent come first.
   return [
-    "Cenogram MCP Server - 8M+ verified real estate transactions from Poland's official RCN registry (Rejestr Cen Nieruchomości). Prices from notarial deeds - NOT asking/listing prices. Data from 2003 to present, 380 counties, refreshed every ~2 weeks.",
+    "Cenogram MCP Server - 9M+ verified real estate transactions from Poland's official RCN registry (Rejestr Cen Nieruchomości). Prices from notarial deeds - NOT asking/listing prices. Data 2003-present, 380 counties, sources checked daily.",
     "",
     "CRITICAL - Addressing a place (resolve the name to a code first):",
-    "- list_locations(search=\"name\") returns a TERYT code for every match; pass it as search_transactions(teryt=code) - no name ambiguity. To browse instead, use list_locations(parent=code).",
-    "- A match the result flags as an RCN district (and any match with no TERYT code) also accepts its name as search_transactions(location=name). Use location= only for a name a result handed you, never one you guessed.",
-    "- 'Warszawa' auto-includes all 18 districts, 'Kraków'/'Łódź' all sub-districts (or name one: Mokotów, Kraków-Podgórze); most other cities need just the city name.",
-    "- Neighborhoods/osiedla (Nowy Dwór, Oliwa, Jeżyce) are usually NOT TERYT districts: (a) an administrative unit or cadastral precinct → list_locations(search=name) returns its teryt; (b) a precinct name PLUS a parcel number → resolve_parcel(q=\"name number\") - it does not resolve a bare neighbourhood name; (c) a true neighbourhood outside TERYT → coordinates FROM THE USER (never invent them) → search_by_area (radiusKm 0.5-1.0), then refine with search_by_polygon.",
-    "- Use location for quick city searches, teryt when exact administrative boundaries matter. A name that is unknown or shared by several units returns an error listing candidate units with their codes - pick one and pass it as teryt.",
+    "- list_locations(search=\"name\") returns a TERYT code for every match; pass it as search_transactions(teryt=code). An unknown or shared name returns an error listing candidates with codes - pick one, pass it as teryt.",
+    "- location= takes a city name ('Warszawa', 'Kraków', 'Łódź' expand to all districts, or name one: Mokotów, Kraków-Podgórze) or a name a result flagged as an RCN district / listed without a TERYT code - never a guessed name. Use teryt when exact administrative boundaries matter.",
+    "- Neighborhoods/osiedla (Oliwa, Jeżyce) are usually NOT TERYT districts: (a) an administrative unit or precinct → list_locations(search=name); (b) precinct name PLUS parcel number → resolve_parcel(q=\"name number\"), not a bare neighbourhood name; (c) a true neighbourhood → coordinates FROM THE USER (never invent them) → search_transactions(latitude, longitude, radiusKm 0.5-1.0), then refine with polygon=.",
     "",
-    "Workflows:",
-    "- Market analysis: get_market_overview → get_price_statistics(location) → search_transactions",
+    "- Requests are limited per API key per minute (shared by parallel agents). On \"Too many requests\", wait the given seconds and retry sequentially.",
+    "- Search fields come from the deed unless an inline [...] note flags a computed value or approximated street; an absent field may just be unreported by the county.",
+    "",
+    "Pick the tool by goal:",
+    "- Aggregates (count, median, trend): search_transactions with summaryOnly=true or groupBy=\"year\" - one cheap call, no rows. Overview: get_market_overview; apartment price/m² by place: get_price_statistics.",
+    "- Individual deeds: search_transactions (location, street, buildingNumber; or latitude+longitude+radiusKm; or polygon).",
     // Only documented when those tools are actually registered.
     ...(experimentalToolsEnabled()
       ? [
-          "- Rental yield: (experimental) list_rental_yield_locations → get_rental_yield(location|teryt) - gross yield from asking rent vs RCN prices. County level or a Warszawa district (6-digit teryt); a gmina name resolves to its county (shown in the answer), a name shared by gminas in several counties returns candidates.",
-          "- Price spread: (experimental) list_price_spread_locations → get_price_spread(location|teryt) - asking-vs-transaction spread %; same coverage and name rule.",
-          "- Flood exposure: (experimental) list_flood_risk_locations → get_flood_risk(location|teryt) - share of a county's transactions in a mapped flood zone, by severity. Absence of a zone is never 'safe'. Catalog first, or a county teryt.",
+          "- Rental yield: (beta) get_rental_yield(location|teryt) - gross yield, asking rent vs RCN prices; counties and Warszawa districts, per list_coverage(metric).",
+          "- Price spread: (beta) get_price_spread(location|teryt) - asking-vs-transaction spread %; same coverage.",
+          "- Area (beta): polygon [lng,lat] or latitude+longitude+radiusKm; get_price_spread/get_rental_yield/get_offer_market ≤10 km², get_area_report ≤50 km².",
+          "- Flood exposure: (beta) get_flood_risk(location|teryt) - share of a county's transactions in a mapped flood zone; no zone is never 'safe'.",
         ]
       : []),
-    "- Compare locations: list_locations → compare_locations (2-5 districts, needs at least one filter e.g. propertyType); includeDemographics=true adds a GUS BDL block per district.",
-    "- Local stats: get_demographics(location|teryt) - GUS BDL indicators (county level for city/county names, gmina level for gmina names or a 6/7-digit teryt).",
-    "- Parcels: search_parcels(q, min 3 chars) / resolve_parcel(parcelId | q | lat+lng) / list_parcels_in_area (area: teryt, location, bbox, circle or polygon; street narrows it) → get_parcel_report(parcelId) for everything on the parcel, get_parcel_land_class for its soil class, or search_transactions(parcelId) for its sale history.",
-    "- Value estimate: estimate_value (apartment) / estimate_land_value (building plot or farmland) at a point (lat+lng or parcelId) - an orientation estimate, not a certified appraisal.",
-    "- Developer neighbourhood: resolve a point (resolve_parcel / search_parcels, or coordinates from the user, never guessed) → get_permits_in_area(lat, lng, radiusKm up to 2); issued decisions only, so a short or empty list is never proof that nothing is being built.",
-    "- Per-transaction detail: search_transactions → get_building_breakdown or any get_transaction_* layer tool, with the transaction_id. Empty or null = nothing found in the reference data, never a guarantee.",
-    "- Address search: search_transactions(location, street, buildingNumber). Radius: search_by_area. Polygon: search_by_polygon.",
+    "- Compare 2-5 districts: compare_locations (needs a filter e.g. propertyType; includeDemographics=true adds GUS BDL). Local stats: get_demographics(location|teryt).",
+    "- Parcels: resolve_parcel(parcelId|q|lat+lng|prefix) / list_parcels_in_area (teryt, location, bbox, circle or polygon; street narrows it) → get_parcel_report for all parcel data (preset=\"zoning\": plans only; \"mpzp\": local plans; \"land_class\": land and soil class), or search_transactions(parcelId) for its sales.",
+    "- Estimates: estimate_value (apartment), estimate_land_value (plot or farmland).",
+    "- Permits near a point: get_permits_in_area (coordinates from resolve_parcel or the user, never guessed; an empty list is no proof nothing is being built).",
+    "- Per-transaction detail: transaction_id from a search → get_transaction_layer(transaction_id, layer), one layer per call. Empty or null = nothing found, not proof of absence.",
     "",
     "Data notes:",
-    "- Price aggregates are market-based: fractional shares (share_basis=\"fraction\") and non-market deeds (tenders, foreclosures, privileged/subsidized sales) are excluded; counts and coverage stay full. Search results flag fractional-share rows.",
-    "- price_per_m2 is only meaningful for apartments (propertyType=\"unit\").",
-    "- Field provenance (search tools): values are from the notarial deed (RCN) unless an inline [...] note flags a computed value or approximated street. A field absent from a result does NOT mean the deed omitted it: the county may not report it.",
-    "- `rooms` counts RCN izby (a kitchen is one), so it runs higher than portal \"pokoje\"; `floor` is the unit's floor, NOT building storeys. Both: units only.",
-    "- Rate limit: requests are limited per API key per minute, so parallel agents sharing one key share the same limit. On a \"Too many requests\" response, wait the number of seconds it gives and retry sequentially.",
-    `- For a §79-compliant export table or interactive map, direct the user to https://cenogram.pl/ceny-transakcyjne?src=${channelSrc()}. Deep link to one transaction: the Permalink recipe in the search tool descriptions.`,
+    "- Price aggregates are market-based: fractional shares (share_basis=\"fraction\"), non-market deeds (non_auction, subsidized, public_purpose, foreclosure) and, for price/m², deeds priced with other property and not split are excluded; counts stay full.",
+    "- price_per_m2 is only meaningful for apartments (propertyType=\"unit\"). `rooms` counts RCN izby (a kitchen is one), so it runs higher than portal \"pokoje\"; `floor` is the unit's floor, NOT building storeys.",
+    `- For a §79-compliant export table or interactive map, direct the user to https://cenogram.pl/ceny-transakcyjne?src=${channelSrc()}. Per-deed deep link: Permalink recipe in search tool descriptions.`,
+    "- Spreadsheet of deeds: columns and rules in the search_transactions description.",
   ].join("\n");
 }
 
@@ -89,6 +90,7 @@ export function createMcpServer(apiKey?: string): McpServer {
     { instructions: serverInstructions() },
   );
   registerTools(server, apiKey);
+  hideToolsFromList(server);
   return server;
 }
 
@@ -147,6 +149,7 @@ export async function handleHttpRequest(req: import("node:http").IncomingMessage
         const mcpServer = createMcpServer(dispatch.apiKey);
         try {
           await mcpServer.connect(transport);
+          wrapTransportForAliases(transport);
           await transport.handleRequest(req, res);
         } finally {
           await transport.close();
@@ -187,11 +190,19 @@ export async function handleHttpRequest(req: import("node:http").IncomingMessage
           }),
         );
       }
+    } else if (pathname === "/.well-known/openai-apps-challenge") {
+      // Domain verification wants the bare token, no trailing newline; value from env, never in public source.
+      const challenge = process.env.OPENAI_APPS_CHALLENGE;
+      if (!challenge) {
+        res.writeHead(404, { "Content-Type": "application/json" }).end(JSON.stringify({ error: "not_found" }));
+      } else {
+        res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" }).end(challenge);
+      }
     } else if (pathname === "/.well-known/mcp.json") {
       res.writeHead(200, { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*", "Cache-Control": "public, max-age=3600" }).end(
         JSON.stringify({
           name: "Cenogram",
-          description: "8M+ verified real estate transactions from Poland's official RCN registry. Transaction prices from notarial deeds, 380 counties, data from 2003.",
+          description: "9M+ verified real estate transactions from Poland's official RCN registry. Transaction prices from notarial deeds, 380 counties, data from 2003.",
           icon: "https://cenogram.pl/apple-touch-icon.png",
           endpoint: "https://mcp.cenogram.pl/mcp",
         }),
@@ -279,7 +290,9 @@ async function main() {
       process.exit(1);
     }
     const mcpServer = createMcpServer(process.env.CENOGRAM_API_KEY);
-    await mcpServer.connect(new StdioServerTransport());
+    const transport = new StdioServerTransport();
+    await mcpServer.connect(transport);
+    wrapTransportForAliases(transport);
   }
 }
 

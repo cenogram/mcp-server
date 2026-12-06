@@ -1,36 +1,29 @@
 import { describe, it, expect, afterEach } from "vitest";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { registerTools } from "../tools.js";
+import { HIDDEN_TOOLS } from "../tool-aliases.js";
+import { createMcpServer } from "../index.js";
+import { RecordingServer } from "../tool-manifest.js";
 
 // Guards the contract `scripts/generate-tool-reference.ts` relies on: registering tools onto a
 // recorder captures name/description/schema, and the experimental flag is the dividing line for
 // what the generated TOOLS.md includes. If registerTools' shape or the flag gate changes, the
 // docs generator would silently drift — this catches it.
 
-interface Recorded {
-  name: string;
-  description: string;
-  schema: Record<string, unknown> | undefined;
-}
-
-// Same positional scan as the generator's RecordingServer.
-function record(): { tools: Recorded[]; tool: (...a: unknown[]) => void } {
-  const tools: Recorded[] = [];
-  return {
-    tools,
-    tool(...args: unknown[]) {
-      let i = 1;
-      let description = "";
-      if (typeof args[i] === "string") { description = args[i] as string; i++; }
-      const schema = args[i] && typeof args[i] === "object" ? (args[i] as Record<string, unknown>) : undefined;
-      tools.push({ name: String(args[0] ?? ""), description, schema });
-    },
-  };
+// The recorder is the one the generator itself uses.
+function record(): RecordingServer {
+  return new RecordingServer();
 }
 
 const EXPERIMENTAL = [
   "get_rental_yield", "list_rental_yield_locations",
   "get_price_spread", "list_price_spread_locations",
+  "get_offer_market",
   "get_flood_risk", "list_flood_risk_locations",
+  "list_coverage",
+  "list_developer_investments",
+  "get_area_report",
 ];
 
 describe("tool reference generator contract", () => {
@@ -62,5 +55,23 @@ describe("tool reference generator contract", () => {
     registerTools(rec as unknown as Parameters<typeof registerTools>[0]);
     const names = rec.tools.map((t) => t.name);
     for (const exp of EXPERIMENTAL) expect(names).toContain(exp);
+  });
+
+  it("documents exactly the names tools/list shows by default (hidden names filtered like the generator does)", async () => {
+    delete process.env.CENOGRAM_EXPERIMENTAL_TOOLS;
+    const rec = record();
+    registerTools(rec as unknown as Parameters<typeof registerTools>[0]);
+    const documented = rec.tools.map((t) => t.name).filter((n) => !HIDDEN_TOOLS.has(n)).sort();
+
+    const server = createMcpServer("test-api-key");
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    await server.connect(serverTransport);
+    const client = new Client({ name: "reference-client", version: "1.0.0" });
+    await client.connect(clientTransport);
+    const listed = (await client.listTools()).tools.map((t) => t.name).sort();
+    await client.close();
+
+    expect(documented).toEqual(listed);
+    for (const hidden of ["search_by_area", "search_by_polygon", "search_parcels"]) expect(documented).not.toContain(hidden);
   });
 });

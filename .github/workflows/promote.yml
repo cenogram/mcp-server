@@ -1,0 +1,55 @@
+name: Promote release
+# Turns a release the owner reviewed and merged in the staging repo into a PR on main, then finishes publication.
+# The result is shown as the name of the "report" job (state: <version> <word>), so it is readable without a token.
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: promote
+  cancel-in-progress: false
+
+jobs:
+  promote:
+    if: github.repository == 'cenogram/mcp-server' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    outputs:
+      state: ${{ steps.run.outputs.state }}
+    env:
+      PUBLIC_REPO: ${{ github.repository }}
+      STAGING_PROJECT_ID: "89919031"
+      # The owner's user id on the staging host; 0 refuses to run (set it before the first release).
+      OWNER_GITLAB_ID: "8824"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Self-check (manual runs only)
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GITLAB_READ_TOKEN: ${{ secrets.GITLAB_READ_TOKEN }}
+          RELEASE_APP_ID: ${{ secrets.RELEASE_APP_ID }}
+          RELEASE_APP_PRIVATE_KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+        run: bash scripts/promote/promote.sh selfcheck
+      - name: Promote
+        id: run
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GITLAB_READ_TOKEN: ${{ secrets.GITLAB_READ_TOKEN }}
+          RELEASE_APP_ID: ${{ secrets.RELEASE_APP_ID }}
+          RELEASE_APP_PRIVATE_KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+        run: bash scripts/promote/promote.sh run
+
+  report:
+    needs: promote
+    if: always() && github.repository == 'cenogram/mcp-server' && github.ref == 'refs/heads/main'
+    name: "state: ${{ needs.promote.outputs.state }}"
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - run: echo "state recorded in the job name"

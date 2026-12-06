@@ -1,0 +1,24 @@
+{
+  "avg_area": 2494.4,
+  "calculation": {
+    "excluded": [
+      "fractional_share",
+      "non_market_deeds"
+    ],
+    "low_sample": true,
+    "price_basis": "market"
+  },
+  "max_date": "2025-08-04",
+  "median_price_m2": 1174.09,
+  "median_price_m2_window": 1174.09,
+  "median_window": {
+    "from": "2023-12-31",
+    "low_sample": true,
+    "months": 24,
+    "n": 10,
+    "to": "2025-12-31"
+  },
+  "min_date": "2019-11-27",
+  "n_market": 10,
+  "total": 14
+}

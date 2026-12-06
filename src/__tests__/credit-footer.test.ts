@@ -4,19 +4,19 @@ import { freeToolNames, experimentalToolsEnabled } from "../free-tools.js";
 
 describe("formatCreditFooter", () => {
   it("formats a single call", () => {
-    expect(formatCreditFooter({ balance: 98, cost: 2 })).toBe("\n---\nAPI tokens: 98 remaining as of this call (query cost: 2)");
+    expect(formatCreditFooter({ balance: 98, cost: 2 })).toBe("\n---\nAPI tokens: 98 left (cost 2)");
   });
 
   it("sums the cost of several calls", () => {
     const footer = formatCreditFooter({ balance: 98, cost: 2 }, { balance: 97, cost: 1 });
-    expect(footer).toContain("(query cost: 3)");
+    expect(footer).toContain("(cost 3)");
   });
 
   it("reports the lowest balance whatever the argument order", () => {
     const a = { balance: 98, cost: 2 };
     const b = { balance: 97, cost: 1 };
     expect(formatCreditFooter(a, b)).toBe(formatCreditFooter(b, a));
-    expect(formatCreditFooter(a, b)).toContain("97 remaining");
+    expect(formatCreditFooter(a, b)).toContain("97 left");
   });
 
   it("skips null entries and returns an empty string when all are null", () => {
@@ -28,7 +28,7 @@ describe("formatCreditFooter", () => {
 
   it("counts a refund against the cost and mentions it", () => {
     expect(formatCreditFooter({ balance: 100, cost: 2, refunded: 2 })).toBe(
-      "\n---\nAPI tokens: 100 remaining as of this call (query cost: 0, 2 refunded)",
+      "\n---\nAPI tokens: 100 left (cost 0, 2 refunded)",
     );
   });
 
@@ -38,18 +38,18 @@ describe("formatCreditFooter", () => {
       { balance: 99, cost: 1 },
       { balance: 94, cost: 5, refunded: 3 },
     );
-    expect(footer).toContain("API tokens: 94 remaining as of this call (query cost: 3, 5 refunded)");
+    expect(footer).toContain("API tokens: 94 left (cost 3, 5 refunded)");
   });
 
   it("never lets a refund larger than the charge push the cost below zero", () => {
-    expect(formatCreditFooter({ balance: 100, cost: 1, refunded: 4 })).toContain("(query cost: 0, 1 refunded)");
+    expect(formatCreditFooter({ balance: 100, cost: 1, refunded: 4 })).toContain("(cost 0, 1 refunded)");
   });
 
   describe("low-balance warning", () => {
     it("warns at 44 tokens and names the free tools", () => {
       const footer = formatCreditFooter({ balance: 44, cost: 1 });
       expect(footer).toContain(
-        "\nLow balance: 44 tokens left - a parcel report costs 45; free tools: list_locations, search_parcels, resolve_parcel",
+        "\nLow balance: 44 tokens left - a parcel report costs 45; free tools: list_locations, resolve_parcel",
       );
     });
 
@@ -79,24 +79,21 @@ describe("freeToolNames", () => {
   it("lists only the default zero-cost tools when optional tools are off", () => {
     delete process.env.CENOGRAM_EXPERIMENTAL_TOOLS;
     expect(experimentalToolsEnabled()).toBe(false);
-    expect(freeToolNames()).toEqual(["list_locations", "search_parcels", "resolve_parcel"]);
+    expect(freeToolNames()).toEqual(["list_locations", "resolve_parcel"]);
   });
 
-  it("adds the three catalog tools when optional tools are on", () => {
+  it("adds the shared coverage catalog (not the retired per-metric names) when optional tools are on", () => {
     process.env.CENOGRAM_EXPERIMENTAL_TOOLS = "1";
     expect(freeToolNames()).toEqual([
       "list_locations",
-      "search_parcels",
       "resolve_parcel",
-      "list_rental_yield_locations",
-      "list_price_spread_locations",
-      "list_flood_risk_locations",
+      "list_coverage",
     ]);
   });
 
   it("returns a fresh array each call", () => {
     delete process.env.CENOGRAM_EXPERIMENTAL_TOOLS;
     freeToolNames().push("x");
-    expect(freeToolNames()).toHaveLength(3);
+    expect(freeToolNames()).toHaveLength(2);
   });
 });

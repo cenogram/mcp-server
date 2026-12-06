@@ -84,7 +84,9 @@ describe("package version parity", () => {
   it("the CHANGELOG documents the version being shipped", () => {
     const version = readJson("package.json").version as string;
     const changelog = readFileSync(join(pkgRoot, "CHANGELOG.md"), "utf-8");
-    expect(changelog).toContain(`\n## ${version}\n`);
+    // bump.sh writes "## X.Y.Z - YYYY-MM-DD"; a bare "## X.Y.Z" is accepted too.
+    const heading = new RegExp(`^## ${version.replace(/\./g, "\\.")}( - .+)?$`, "m");
+    expect(changelog).toMatch(heading);
   });
 });
 
@@ -107,7 +109,7 @@ describe("channel attribution", () => {
     const instructions = serverInstructions();
     expect(instructions).toContain("?src=mcphttp");
     expect(instructions).not.toContain("mcpstdio");
-    expect(signupUrl()).toBe("https://cenogram.pl/api?src=mcphttp");
+    expect(signupUrl()).toBe("https://cenogram.pl/mcp?src=mcphttp");
   });
 
   // The two tests above only cover the links they name, and the first version of this fix tagged
@@ -140,6 +142,7 @@ describe("channel attribution", () => {
 });
 
 const hasDistBuild = existsSync(distIndex);
+const CHALLENGE_TOKEN = "test-challenge-token";
 
 describe.skipIf(!hasDistBuild)("stdio server via symlink (npx scenario)", () => {
   const symlinkPath = join(__dirname, "..", "..", ".test-symlink-bin");
@@ -295,6 +298,7 @@ describe.skipIf(!hasDistBuild)("HTTP mode auth dispatch (E2E spawn)", () => {
         MCP_TRANSPORT: "http",
         MCP_PORT: String(port),
         GLAMA_MAINTAINER_EMAIL: "maintainer@example.test",
+        OPENAI_APPS_CHALLENGE: CHALLENGE_TOKEN,
         // Note: NODE_ENV not 'production' so OAUTH_JWT_KID etc. not strictly required.
         // Tests that hit JWT validation path will trigger OAuthConfigError → 500.
       },
@@ -376,6 +380,44 @@ describe.skipIf(!hasDistBuild)("HTTP mode auth dispatch (E2E spawn)", () => {
     expect(body.$schema).toBe("https://glama.ai/mcp/schemas/connector.json");
     expect(body.maintainers).toEqual([{ email: "maintainer@example.test" }]);
   });
+
+  it("/.well-known/openai-apps-challenge serves the exact token as uncached text/plain", async () => {
+    const res = await fetch(`http://127.0.0.1:${port}/.well-known/openai-apps-challenge`);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toBe("text/plain; charset=utf-8");
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    // Byte-exact: a trailing newline or JSON quoting would fail the directory's verification.
+    expect(await res.text()).toBe(CHALLENGE_TOKEN);
+  });
+});
+
+describe.skipIf(!hasDistBuild)("openai-apps-challenge without a token (E2E spawn)", () => {
+  let proc: ChildProcess;
+  let port: number;
+
+  beforeAll(async () => {
+    port = await getFreePort();
+    const env: NodeJS.ProcessEnv = { ...process.env, MCP_TRANSPORT: "http", MCP_PORT: String(port) };
+    delete env.OPENAI_APPS_CHALLENGE;
+    proc = spawn(process.execPath, [distIndex], { env, stdio: ["pipe", "pipe", "pipe"] });
+    const deadline = Date.now() + 20000;
+    while (Date.now() < deadline) {
+      try {
+        if ((await fetch(`http://127.0.0.1:${port}/health`)).ok) return;
+      } catch { /* not ready yet */ }
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    throw new Error(`Port ${port} not responding`);
+  }, 30_000);
+
+  afterAll(async () => {
+    await killAndWait(proc);
+  });
+
+  it("/.well-known/openai-apps-challenge returns 404 when the env var is unset", async () => {
+    const res = await fetch(`http://127.0.0.1:${port}/.well-known/openai-apps-challenge`);
+    expect(res.status).toBe(404);
+  });
 });
 
 // ─── HTTP mode E2E with valid JWT + stub upstream API ───
@@ -449,7 +491,7 @@ describe.skipIf(!hasDistBuild)("HTTP mode E2E (JWT + stub upstream)", () => {
     if (stub) await stub.close();
   });
 
-  // ── K5: happy path JWT initialize ──────────────────────────────
+  // ── happy path JWT initialize ──────────────────────────────
 
   it("POST /mcp with valid JWT returns 200 on initialize", async () => {
     const jwt = await mintJwt();
@@ -477,7 +519,7 @@ describe.skipIf(!hasDistBuild)("HTTP mode E2E (JWT + stub upstream)", () => {
     expect(text).toContain("cenogram-mcp-server");
   });
 
-  // ── K6: per-context error mapping (it.each) ────────────────────
+  // ── per-context error mapping (it.each) ────────────────────
 
   type Scenario = {
     name: string;
@@ -509,7 +551,7 @@ describe.skipIf(!hasDistBuild)("HTTP mode E2E (JWT + stub upstream)", () => {
         byOAuthUser: { "test-user": { status: 401, body: { error: "invalid_token" } } },
       }),
       auth: async () => `Bearer ${await mintJwt({ sub: "test-user" })}`,
-      expectInText: ["Connection to Cenogram expired", "Connectors > Cenogram", "disconnect and reconnect"],
+      expectInText: ["Connection to Cenogram expired", "disconnect Cenogram and connect it again"],
     },
     {
       // Body-less 503, so there is nothing to relay and the generic wording applies. It no
@@ -562,7 +604,7 @@ describe.skipIf(!hasDistBuild)("HTTP mode E2E (JWT + stub upstream)", () => {
     }
   });
 
-  // ── K7: 403 insufficient_scope WWW-Authenticate ─────────────────
+  // ── 403 insufficient_scope WWW-Authenticate ─────────────────
 
   it("POST /mcp with JWT lacking 'mcp' scope returns 403 insufficient_scope", async () => {
     const jwt = await mintJwt({ scope: "other" });

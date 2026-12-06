@@ -1,5 +1,276 @@
 # Changelog
 
+## Unreleased
+
+## 0.34.0 - 2026-12-06
+
+- Tool descriptions no longer quote percentages of records with missing values (`buildingType`, `transactionType`, `search_transactions`, `get_market_overview`). The guidance on `unknown` filters is unchanged.
+
+## 0.33.0 - 2026-12-06
+
+- `get_area_report` declares `readOnlyHint: false` because a new area starts a report computation in the background; clients may ask for approval before the call, depending on their settings.
+- `marketType` of `search_transactions`, `search_by_area`, `search_by_polygon` and `compare_locations` accepts `unknown`: only deeds with no market type recorded (a single value, like `unitFunction`; the parameter is still not a list). Setting `primary` or `secondary` still drops such deeds, and the descriptions now say which kinds of records they are and tell the agent to set the filter only when the user asks for one market, to repeat the search without it when results look low and to report how many records have no market type. The percentage is gone from the descriptions. A `marketType` value outside the list is refused with an input error instead of silently dropping the filter.
+- `rooms` description: `'unknown'` stands for deeds with no room count or a count of 0. Numeric `rooms` values are unchanged.
+
+- Price/m² in `search_transactions`, `search_by_area`, `search_by_polygon` and the transaction history of `get_parcel_report` says which part of the deed price it divides. `Price` stays the price of the whole deed; when the figure divides the price of the unit or of its property alone, the row says so (`[from this unit's price in the deed: …]`, `[from this property's price in the deed: …]`). A deed whose price also covers another unit and does not split it shows "Price/m²: not computed, the deed price also covers another unit; do not divide it by the area" instead of a figure. A price/m² of the whole deed price carries no tag, and an answer from an API that sends no basis reads as before. The "likely one deed" warning no longer calls price/m² not comparable on a row that divides its own part of the price. The `search_transactions` description says the same.
+- `get_price_statistics`, `get_market_overview`, `get_price_distribution`, `compare_locations` and `search_transactions` (with `search_by_area`: the `summaryOnly` reply and the summary under a row list) say how many transactions a figure stands on. Medians carry their sample size (`n=…`, or the Transactions column) and `small sample` when the API flags it; the histogram gets a `Sample: n=…` line and one flag for the whole sample; the market overview prints `n` next to its price figures, without a flag. A missing median keeps its `n`.
+- The same replies print the newest transaction date behind the figures as `Transaction data as of: YYYY-MM-DD`, or `Newest transaction counted: …` when you set `dateTo`. In `compare_locations` and `search_transactions` the date covers every matching deed, not only those in the median, and says `(newest matching deed)`. With an older API, a note whose field is not sent is left out.
+- The server instructions now list the deed types left out of market price aggregates correctly (`non_auction`, `subsidized`, `public_purpose`, `foreclosure`); `auction` sales are counted.
+- `search_transactions` (polygon mode) and `search_by_polygon` ask the API for the requested `page` instead of requesting rows 1..page×size and slicing them, and never send a `limit` above 100 (a larger `limit` of `search_by_polygon` is sent as 100; the tool schema is unchanged). Row numbers stay absolute across pages. Page 2 or later against an API that does not confirm the page answers "Paging temporarily unavailable" instead of printing page 1 rows as that page.
+- A page past the last one names the exact total next to the last page number (`Page 4 is past the last page (3; total 130).`), in every paged search tool; an estimated total is still not printed there.
+- `list_developer_investments`: when entries on a page print no name, brand or company, the answer adds a line after the list: "Developer not identified in N of M entries on this page (X of Y units)", with the instruction to count them and not to infer the developer from the street. An entry that prints a name, a brand or a company is not counted; a page without such entries gets no line. The tool description carries the same instruction. The `investmentId` sentence is dropped from the tool description (the parameter description keeps it).
+- `list_developer_investments`: an entry whose investment has a page on cenogram.pl carries a `page: <address>` cell after the address (`https://cenogram.pl/deweloperzy/<place>/<investment>`). An answer from an older API version, an entry without a page and any address of another shape print no such cell. The tool description lists the page link among the fields.
+- `get_parcel_report`: the section state texts and the tool description no longer say "billed" or "refunded" per state (`covered_no_data`, `no_plan`, `not_covered`, `not_computed`). What is charged or refunded depends on the whole report, so the billing line at the end of the report is the one place that states it.
+- A non-empty permit list (the `permits` layer of `get_transaction_layer` and the permits section of `get_parcel_report`) now ends with a scope note: permits are held once a decision has been issued, notifications only where accepted without objection, and pending cases and decision outcomes are not part of the data, so the list does not show that nothing more was planned. Empty-result texts are unchanged.
+- `compare_locations` prints a note under the table when at least one district has deeds: without `dateFrom` the medians cover the full recorded history, not current prices (with only `dateTo`, all deeds up to that day); with `dateFrom` there is no note. The tool description says the same. The default window is unchanged.
+- `get_price_statistics` and `get_offer_market` descriptions say which lookups are fast and which are computed on request: `period` is fast, own `dateFrom`/`dateTo` take a few seconds for all of Poland whatever `location` or `teryt` is given; `get_offer_market` by code is fast, a specific `areaBucket` or an area takes a few seconds.
+- A `location` or `district` with leading or trailing spaces is trimmed before the request, so " Mokotów " reads as "Mokotów"; a whitespace-only one beside another locator is no longer sent to the API. Other parameters are sent as given.
+- `get_transaction_layer` accepts `layer="building"` as an alias of the `buildings` layer; the listed enum is unchanged.
+- `transactionType` accepts a single string (for example `"free_market"`) and reads it as a one-item list; the listed schema stays an array.
+- `get_price_spread`, `get_rental_yield` and `get_offer_market` refuse a circle (`latitude` + `longitude` + `radiusKm`) over 10 km² before any request is made, with an input error that names the limit: "The circle covers more than 10 km² (radiusKm up to 1.784). Use a smaller radius." Nothing is charged for a refused call.
+- An explicitly blank `location` (empty or whitespace only) is now an input error ("location is blank. Pass a place name … or a TERYT code in teryt, or leave location out.") instead of a call that runs unscoped. It applies when nothing else in the call narrows the area: `teryt`, a point, `polygon`, `bbox`, a circle, `parcelId` or `street`, where the tool has them. `teryt` wins over a blank `location`; an omitted `location` works as before. Covers `search_transactions`, `get_price_statistics`, `get_price_distribution`, `get_demographics`, `get_infrastructure_signals`, `get_flood_risk`, `get_rental_yield`, `get_price_spread`, `get_offer_market`, `list_developer_investments` and `list_parcels_in_area`.
+- `search_transactions`: the `location` description is shorter and now matches the server instructions (a city name or a name `list_locations` flags `rcn_district`; a guessed name returns no rows). The `parcelId` description says that `-` may replace `/` in the id.
+- `format="full"` prints the transaction date as YYYY-MM-DD, as `format="compact"` does; a missing date reads "not recorded".
+- `search_transactions` no longer appends the API's localized "Server note" under the address suggestions of an empty page; it repeated the English sentence above it.
+- An empty `buildings` layer answer now ends with a short follow-up note.
+- A plan designation that has a description but no label is printed as "no designation: <description>" in the zoning lines of `get_parcel_report`, instead of the bare description.
+- The reply to an unmatched `resolve_parcel` name lists the two causes without ranking them by likelihood; the coverage statement that follows is unchanged.
+- A body that is empty, HTML or not JSON behind a 200 from the API now produces one readable error, "Unexpected response from the Cenogram API (…). Try again shortly.", instead of a raw parser exception. The fault is still reported to the operator. Covers `get_flood_risk`, `get_offer_market`, `search_transactions`, `search_by_polygon`, `get_price_statistics`, `list_locations` and the other calls that read a JSON body.
+- A `location` that is no RCN district name now gets the closest TERYT matches in `get_price_statistics` and in an empty `search_transactions` answer (rows, `summaryOnly` and `groupBy="year"`): a short "is not an RCN district name" line, up to five candidates with their codes to pass as `teryt`, and a `list_locations(search=...)` pointer when more exist. A known district with no samples gets no list, and nothing is re-run with a guessed place.
+- Invisible format and control characters (zero-width characters, bidi overrides, line breaks) are removed from echoed input and from fields the tools return, so a name cannot hide text or add lines to an answer. A multi-line error message from the API is folded into one line.
+- Layer `properties` of `get_transaction_layer`, a record whose deed data is not loaded: "Uwagi" now carries the price and VAT entries the spreadsheet export gives such a row ("cena transakcji 0 w RCN" for a price of 0, "VAT transakcji w pliku: …" with the rate or amount). The `maxChars` ceiling also covers this branch: when the answer would pass it, the one-line search-row table is left out with a note and the Transakcje row stays whole.
+
+- Layer `properties` of `get_transaction_layer` follows version 2.2 of the deed sheet ("Szablon 2.2"). Transakcje: "ID transakcji" and "Nr transakcji" come right after the deed date and "Uwagi" is the last column; "Typ główny" and "Szczegóły aktu" are gone. The deed states that change what a row holds are the first entries of "Uwagi": "podział na nieruchomości niepewny" (kept also when the answer is cut) and "szczegóły aktu nie zostały wczytane, dane z wyszukiwarki"; a not loaded record starts with "Deed record of transaction …: not loaded.". The area entry reads "pow. gruntu podana w ha, przyjęta jako m²".
+- Layer `properties`, column map: the one-object columns ("Działka: użytek", "Działka: MPZP", "Budynek: typ", "Lokal: funkcja", ancillary area, rooms, floor) are described as the distinct values of the distinct objects in row order, joined with "; ", objects without a value skipped, instead of "zmienne (N)".
+- The spreadsheet recipe of `search_transactions` follows version 2.2 of the template: "Typy nieruchomości" (the row's type, empty when it carries a `[...]` tag) stands after "Kupujący" in place of "Typ główny"; the below-5000 rule reads "if 0 < Price < 5000".
+
+- Layer `properties` of `get_transaction_layer` follows version 2.1 of the deed sheet. Transakcje: new "Typ główny", "Pow. podstawy ceny za m² [m²]", "Województwo" and "Obręb"; "Stan danych" and "Podział na nieruchomości" are one column "Szczegóły aktu" ("wczytane", "wczytane, podział niepewny", "niewczytane"); "Transakcje z tą samą datą i sygnaturą" is now "Liczba transakcji w tym akcie"; with one property, "Ceny nieruchomości brutto [zł]" and "Pow. gruntu z aktu [m²]" are a number with a dot. For a transaction with several objects, the object columns give the value common to all of them, or "zmienne (N)" when they differ. Obiekty: new "Do sumowania" ("tak" at the first row of an object, "nie" at a repeat under another property) and a `precinct_name` helper column on parcel rows, shown only when a row has a name. A parcel repeated under one registry id is counted as one object. A land area stated in hectares that the data show to be in m² is read as m², with a note in "Uwagi".
+- Layer `properties`, "Cena za m² [zł/m²]": now also filled for an apartment sold together with shares in land (also when the share holds the apartment's building) and for undeveloped land sold as shares (divided by the land area stated in the deed). Still empty for several apartments, an apartment share other than 1/1, developed land, a price of 0 and a missing area.
+- Layer `properties`, "Uwagi": new entries for a price below 5 000 zł ("cena poniżej 5 000 zł, do sprawdzenia w akcie", only for an apartment, a building or developed land), a transaction price that differs from the sum of the property prices, and missing VAT data on the primary market. A property price of 0 is noted only beside a positive property price; the price-0 entries now read "cena transakcji 0 w RCN" and "cena części nieruchomości 0 w RCN, kwota w cenie transakcji".
+- The spreadsheet recipe of `search_transactions` follows version 2.1 of the template: the columns come in the new order, "Typ główny" replaces "Typy nieruchomości" (same reading, empty when the row type carries a `[...]` tag), and "Uwagi" is the last column. It fills the entries a result row allows: "cena poniżej 5 000 zł, do sprawdzenia w akcie" (apartment, building or developed land priced above 0 and below 5000, the type read without its `[...]` tag) and, with `format="full"`, "brak danych o VAT (rynek pierwotny)". The check of the price against the sum of the property prices needs data a result row does not print, so it is not made. The note about two records of one deed is no longer a cell of the sheet. The new columns of the template (voivodeship, precinct name, price-per-m² area, deed details) are left out of the recipe.
+- The `floor` filter description now says that RCN floor numbering differs by county: the ground floor is 1 in most counties and 0 in some, negative values are basements.
+
+## 0.32.0
+
+- The `search_transactions` description now carries a spreadsheet recipe, applied unless the user asks for other columns: the columns of the Cenogram spreadsheet template (version 2.0, Transakcje sheet) that a search row can fill, with their headers copied exactly and in the template's order, each named with the row field it is read from. One spreadsheet row per result row: rows are never merged or summed, also when a note says they are likely one deed, so "Typy nieruchomości", "Suma pow. działek [m²]" and "Suma pow. lokali [m²]" describe that record, not the whole deed. The "Cenogram" column holds the row's permalink. A field that is missing from the result or not recorded leaves an empty cell instead of a guessed value.
+- Template columns that a search row cannot fill with the template's meaning are left out of the recipe, for example the price per m², VAT and net price, the template's transaction id (the row id is a different identifier) and the separate town, street and building number columns (the row prints one joined address), as well as columns a row does not print at all. Seller, buyer, ownership right, county, land use, rooms and floor are filled only with `format="full"`.
+- The server instructions are shorter and point to the recipe in one line, so the whole text stays within the 4096 characters that some clients read.
+- Layer `properties` of `get_transaction_layer`: the deed tables now follow version 2.0 of the XLSX deed sheet. The Transakcje table gains "Cena za m² [zł/m²]" (the gross price divided by the area of the one apartment, or by the plots of a land-only deal; empty for several properties or apartments, a share other than 1/1, developed land, a price of 0 and a missing area) and one "Uwagi" column that replaces the two separate price and area notes. The two area columns "Działka: powierzchnia [m²]" and "Lokal: powierzchnia [m²]" are gone; the sums of areas remain. The "Działka: MPZP" and "Przeznaczenie MPZP" cells show readable zoning labels instead of camelCase codes or bare symbols. The link columns are still left out; the per-deed link comes from the permalink recipe in the search tool descriptions.
+- The layer stays unavailable while `DEED_RECORD_MCP` is `off`.
+
+## 0.31.0
+
+- Descriptions and server instructions now say 9M+ transactions.
+- `dateFrom` and `dateTo` of `search_transactions`, `search_by_area`, `search_by_polygon` and `compare_locations` are now checked as input: a value that is not in the YYYY-MM-DD shape (for example `2025-2-3`, `20250101` or an empty string) is rejected with "dateFrom must be YYYY-MM-DD" instead of getting the warning added in 0.30.1. A value in the right shape that is not a real date, such as month 13, comes back as the API's own message about the date.
+- `get_rental_yield` and `get_price_spread` asked for a gmina answer for its county and now say so in the heading, for example "Gross rental yield — ełcki (county 2805; Ełk is a gmina, answered at county level)". The line for a place with no offers gives the level and the code, for example "No asking-offer data for county ełcki (2805)".
+- An incomplete answer from the API to those two tools now reads "Unexpected response from the Cenogram API (missing quality). Try again shortly." instead of an internal error text, and no longer prints "undefined" in the heading.
+- A failed `location` is reported on one line, so a name with line breaks cannot add lines to the message. A name containing `$&`, `$'` or `$$` is shown as typed in the `list_locations(search=...)` suggestion.
+- When the API lists candidates for a place but its sentence is missing or too long to relay, the answer now opens with "Location not found." (or "Invalid request: ambiguous location.") and keeps the list. A list of five candidates ends with "More matches may exist: list_locations(search=...)".
+
+## 0.30.1
+
+- `dateFrom` or `dateTo` in a shape other than YYYY-MM-DD (for example `2025-2-3` or `20250101`) now gets a warning in the answer of `search_transactions`, `search_by_area`, `search_by_polygon` and `compare_locations`, saying the value was not applied as a filter. The input and the schema are unchanged.
+- Input values quoted in any message, warning or echo of a tool (invalid codes, unrecognised designations, location and district names, search texts) are reduced to a single line without angle brackets, so a value with line breaks cannot add lines to an answer.
+- Error responses whose body is JSON `null` now produce the normal error instead of a client crash.
+
+## 0.30.0
+
+- New layer `properties` of `get_transaction_layer`: every property of one transaction with its share and price, and the objects of each property (parcels, buildings, units), as three text tables under the column names of the XLSX deed sheet (Transakcje, Nieruchomości, Obiekty). The answer also names the sheet columns the tables do not carry and where to take them from, says how the property count is known, and marks hidden cells and missing data apart from empty ones. It carries no deed signature.
+- The layer costs 4 tokens like the other layers; the call is refunded when the transaction's deed data is not loaded or the id is unknown. A long answer is cut at a row boundary and says how many rows are shown.
+- The layer can be unavailable for a time or for an account: the tool then answers with a plain message and an error flag, and nothing is charged. Setting `DEED_RECORD_MCP=off` in the server's environment removes the layer from the tool's schema and description.
+- A polygon search that hits the API time limit now returns the API's explanation and suggested next step instead of a generic "unavailable" text, when the API marks the response as a timeout. The API reports this as HTTP 503 with `reason: "timeout"`; a 504 with the same marker (older API versions) is handled the same way. A 503 or 504 without that marker keeps its previous text. Other errors are unchanged.
+- Polygon search for developed land (propertyType 3) on large areas now answers faster; for such areas the area membership is approximate, so a few sales near the edge can be left out.
+
+## 0.29.0
+
+- New beta tool `get_offer_market` (off unless the optional tools are enabled): asking prices of apartments from listings active today, sale and monthly rent, as p10-p90 ladders per m² and in total, by location/teryt or by area (polygon or circle). Input errors (band from the other set, area with location/teryt) are refused before any paid call.
+
+## 0.28.4
+
+- Empty-result hints of `search_transactions` and `list_parcels_in_area` list plain building numbers only: an entry with an apartment part (` lok. 5`, ` m. 12`) is left out of the hint. Compound building numbers such as `38/40A` are unchanged, and every listed number is a ready next call.
+- Entries with an apartment part in any common written form (e.g. `10 lok. A1`, `6 lokal 7`, a lone `m`) are left out too; street words such as `12 Mazowiecka` stay. `list_parcels_in_area` hints also skip blank or non-text entries.
+- `unit_number` in comparables is deprecated and always null; `has_unit_number` now means the unit has a unit identifier on record. `list_parcels_in_area` hints quote each street and number safely.
+
+## 0.28.3
+
+### Changed: longer wait for read requests
+
+- Read requests now wait 15 s instead of 10 s before giving up. A query the server cuts off as too long now returns the server's message with a hint to narrow the scope, instead of "operation was aborted".
+
+## 0.28.2
+
+- The note about transactions without a recorded date reads correctly for a single one ("1 more transaction matches ... but has no recorded date") and ignores a malformed count instead of printing it.
+- The "No location named ..." sentence prints the asked name and the suggested names on one line, with quotes escaped, so a pasted name cannot add lines to the answer.
+- A request that outlives the client's time limit returns "The Cenogram API did not answer within N s. Narrow the query (add a location, teryt or date range) and retry." instead of a bare abort error.
+- A date filter with a day that does not exist in the calendar (for example `2025-02-30`, or `2025-02-29` in a non-leap year) is answered with an `Invalid request:` message instead of a server error.
+
+## 0.28.1
+
+- No change to the default tool set: this release only touches beta tools that are off unless enabled.
+
+## 0.28.0
+
+### Changed: `get_price_distribution` takes an area
+
+- `location` and `teryt` now filter the histogram instead of being ignored. `location` takes a county or city name, a Warszawa district or a gmina name (a delegatura name resolves to its county); `teryt` takes up to 10 comma-separated codes, voivodeship to precinct. When both are given, `teryt` wins and the reply says so.
+- The `Scope:` line names the area. A call without `location` and `teryt` returns the same text as before.
+- An unknown or shared name returns the usual hint with `list_locations(search=...)` and ready `get_price_distribution(teryt=...)` calls.
+
+## 0.27.0
+
+### Answers state their assumptions and period
+
+Additive: lines are appended after the existing text, before the cost footer. The `Found ` / `No ` openings, default date windows, prices and the tool list are unchanged.
+
+- Empty `search_transactions` answers add `Defaults applied: transactionType=all, dates=all` when no transaction type or dates were given, next to the existing `Filters used:` line.
+- Polygon mode of `search_transactions` prints a `Period:` line; `get_price_distribution` prints `Scope:` with the filters and the period.
+- `get_transaction_layer` prints `Layer: <layer>, transaction_id: <id>` on every answer, including layers that report "covered, no data".
+- Empty `list_coverage`, `resolve_parcel` and `list_parcels_in_area` answers print `Search:` or `Looked up:` with what was asked.
+- `compare_locations` echoes its filters when every district has zero deeds; the echo is the last line before the cost footer, after any mpzpDesignation warning.
+- `estimate_value` and `estimate_land_value` print `Assumptions:` with the segment and inputs actually used.
+- Test coverage: every tool must declare a non-empty `title` besides the three hints.
+
+## 0.26.0
+
+### Fewer tools: two single-layer parcel tools folded into report presets
+
+- `get_parcel_report(parcelId, preset)` accepts two new values: `mpzp` (the local plans that cover the parcel) and `land_class` (land-use categories and soil grades). Each costs 4 API tokens, or 1 when the section was checked and nothing was found; `full` and `zoning` are unchanged.
+- `get_parcel_mpzp` and `get_parcel_land_class` are no longer in `tools/list`. They are still callable by name and return the same result at the same price, so existing scripts and agents keep working. The new presets cost the same 4 tokens on a positive answer but only 1 on a checked negative (`no_plan`, or no land-class data); the two standalone tools still charge 4 for a negative.
+- Tool count in `tools/list` by default: 17 to 15.
+- Output of the presets: `preset=mpzp` does not print the "Next step: ... preset=zoning" line when the plan state is `unknown` (the standalone tool took it from the server; the suggestion now lives in the tool description). `preset=land_class` additionally prints whether a protected soil grade (I-III) is present, whether the parcel lies inside a city boundary, the note that categories and grades are listed as sets without areas, and the legal-state date; the full report keeps its compact one-line section.
+- Server instructions and tool descriptions point to the presets.
+
+## 0.25.0
+
+### Fewer tools: twin tools folded into modes
+
+- `search_transactions` also searches by radius (`latitude` + `longitude` + `radiusKm`, 0.1-50, default 2) and inside a GeoJSON `polygon`, replacing `search_by_area` and `search_by_polygon`. The modes exclude each other (place, point, polygon); a mix is rejected before any request is made and costs nothing.
+- Point mode: no `location`, `teryt`, `street`, `buildingNumber` or `parcelId`; `sort` other than `date` is rejected (a wide radius sorted by another field is too slow); `page` and `limit` must be whole numbers.
+- Polygon mode: `location` (district) and `street` are allowed; `teryt`, `parcelId`, `buildingNumber`, `summaryOnly`, `groupBy`, the risk filters and any explicit `sort` or `order` are rejected (rows are always newest first). Rows use the same layout as every other search; the answer has no summary and says so, and it states when more rows exist than shown. Up to 500 vertices, as before.
+- Both new modes show 10 rows per page unless `limit` says otherwise (the old tools showed 20 per page for a radius and 100 for a polygon).
+- `sort` and `order` of `search_transactions` no longer carry a `default` in the schema listed by `tools/list`; the effective values are unchanged (`date`, `desc`) and the description says so.
+- `resolve_parcel(prefix, limit?)` lists parcels by cadastral id prefix (at least 3 characters, `limit` 1-10), replacing `search_parcels`. A full page is flagged as possibly truncated. An empty answer still does not mean the parcel does not exist.
+- New beta `list_coverage` replaces the three `list_*_locations` catalogs.
+- The six old names stay callable with unchanged answers and prices but are no longer listed in `tools/list` (17 tools by default). Server instructions and follow-up tips use the new names.
+
+## 0.24.0
+
+### New tool: `get_transaction_layer`
+
+- `get_transaction_layer(transactionId, layer)` returns one data layer for one transaction. `layer` is one of `buildings`, `flood`, `heritage`, `landslide`, `subsurface`, `roads`, `surroundings`, `transit`, `permits`, `planning`, `farmland`, `nature`. One layer per call, at the price of that layer.
+- The 12 per-layer tools (`get_building_breakdown`, `get_transaction_flood`, `get_transaction_heritage`, `get_transaction_landslide`, `get_transaction_subsurface`, `get_transaction_roads`, `get_transaction_surroundings`, `get_transaction_transit`, `get_transaction_permits`, `get_transaction_planning`, `get_transaction_farmland`, `get_transaction_nature`) are no longer in `tools/list`. They are still callable by name and return the same result at the same price, so existing scripts and agents keep working.
+- Only difference: the validation error for a malformed transaction id now names `get_transaction_layer`.
+- Follow-up tips in search answers point to `get_transaction_layer`.
+
+### `get_price_statistics`: `teryt`
+
+- New optional `teryt`: a 4-digit county code or a 6-digit Warszawa district code. A municipality (gmina) code is rejected with an error that asks for the county code; an unknown code is reported as not found; a known county with no sales in the period returns an empty result.
+- Use `list_locations(search=...)` to find the code.
+
+### Annotations
+
+- `openWorldHint: true` on `resolve_parcel`, `get_parcel_report`, `get_parcel_land_class` and `get_parcel_mpzp`: they can look a parcel up in an external source when it is not yet known.
+
+## 0.23.0
+
+### Token diet: shorter answers, same contract
+
+- Tool descriptions and the server instructions are shorter (instructions now under 4096 characters), so the fixed cost of listing the tools drops. Names, parameters, enums and defaults are unchanged.
+- `search_transactions`, `search_by_area` and `search_by_polygon`: values shared by every displayed row (transaction type, property type, `market: not classified`, district) are printed once in an `All displayed rows:` header; exceptions and the inferred / reclassified markers stay on the row. Coordinates in a row are short (`54.5254,18.5425`); the permalink is built from them as before.
+- Transaction detail tips are merged: when two or more follow-up tools apply (`get_building_breakdown`, `get_transaction_*`), they come on one line.
+- Credit footer is shorter: `API tokens: N left (cost N)`. Refund and low-balance warnings are unchanged.
+- `list_locations`: the follow-up calls shared by all matches are printed once; a match that needs a different call (cadastral precinct, RCN name without a code) keeps its own hint.
+- `list_parcels_in_area`: one line per parcel (`id | lat,lng | address | district`). Address-origin tags `[s]` (approximate street), `[ap]` (number from an address point) and `[d]` (number from the deed) stay on the record; the legend is printed once at the bottom.
+- `get_parcel_report` no longer prints the REST self-description of the endpoint, and the geometry and planning caveats are one sentence each (the planning note still says the plans do not decide what may be built).
+- `get_infrastructure_signals`: at most 5 recent notices, titles up to 90 characters, with a `+N more notices not shown` line when there are more.
+- Answer text only: no change to tool names, parameters, enums, defaults or response shape.
+
+### `search_transactions`: street + buildingNumber on one address
+
+- With both `street` and `buildingNumber`, the street and the number must sit on the same address of the deed (unit, parcel or building). The street then ignores case and diacritics; a leading `ul.`, `al.`, `pl.`, `os.` is ignored in every search.
+- Address-point matching may add a deed on a parcel that contains an address point with that street and number. Its row is marked: matched through an address point on the parcel, the requested address is not on the deed record.
+- An empty page may list nearby numbers on that street that do have transactions in the same area, each as a ready next call. Text taken from the API is shown on a single line.
+- The `street` and `buildingNumber` descriptions are shorter and promise suggestions only as a best effort.
+- No change to tool names or parameters; against an API that does not send the new fields the answers are unchanged.
+
+### New tool: `get_parcel_mpzp`
+
+- `get_parcel_mpzp` returns the local spatial development plans (MPZP) that cover one parcel: title, resolution number and date, legal status, share of the parcel, and links to the resolution and the drawing. Where the municipality publishes designations, they come back in its own wording.
+- It answers `in_plan`, `no_plan`, `unknown` or `not_computed`. `no_plan` holds only for the date given and only where the plan set we hold for the municipality is complete; `unknown` is never a claim that no plan exists.
+- It is not the general plan (POG): that stays in the `planning` layer of `get_parcel_report` and in `get_transaction_planning`.
+- `get_parcel_report` gains a matching local-plan section. Costs 4 API tokens, refunded on `unknown` and `not_computed`; the report price is unchanged.
+
+### Planning report: `preset="zoning"`
+
+- `get_parcel_report` takes an optional `preset`: `full` (the default, unchanged) or `zoning`. `zoning` returns the parcel core plus only the local plan (MPZP), the general plan (POG) and the nearby-designation signal, with a note on which of the three is binding. Costs 11 API tokens instead of 45, billed by outcome like the full report.
+- When `get_parcel_mpzp` answers `unknown`, it points to `get_parcel_report(preset="zoning")` for that context. The general plan (POG) and the nearby-deeds signal do not on their own establish what may be built on the parcel; a local plan (MPZP) is binding within its boundaries.
+- `get_parcel_mpzp` and the local-plan section of the report say how much of the parcel the in-force plans cover when that is only part of it; such a parcel stays `in_plan`.
+
+## 0.22.2
+
+### Address parts stay on one line
+
+- A line break, carriage return or tab inside an address part (for example a building number list split across two lines in the source data) no longer breaks the row. Any run of whitespace collapses to a single space, so `30, 32,` + line break + `34, 36` reads as `30, 32, 34, 36`.
+- Applies to the transaction row in both formats (`compact` and `format="full"`), to the `Address:` line in `list_parcels_in_area` and to the permit address.
+- Values you are meant to copy into the next call (suggested `street` / `buildingNumber` filters, the street catalog) are left exactly as stored, because the API matches them verbatim.
+- Answer text only: no change to tool names, parameters or response shape.
+
+## 0.22.1
+
+### Compact rows show the date as YYYY-MM-DD
+
+- `search_transactions` and `search_by_area` printed the date of a compact row as a full timestamp (`2026-08-12T00:00:00.000Z`). It is now `2026-08-12`, the same as in `search_by_polygon`.
+- `format="full"` is unchanged.
+
+## 0.22.0
+
+### Yearly series: `groupBy: "year"` on `search_transactions` and `search_by_area`
+
+- New optional `groupBy: "year"` parameter returns the yearly series of median price per m² and the number of deeds in one call, with the same filters as the regular search.
+- Years without registered deeds are listed explicitly; a year cut by the requested range (including the current year) is marked as partial.
+- Without `groupBy` the response is unchanged.
+
+## 0.21.0
+
+### Compact rows by default in the search tools
+
+- **Changed default output:** `search_transactions`, `search_by_area` and `search_by_polygon` now return one compact line per transaction instead of the full multi-field row. A client that expects the full row passes `format="full"`.
+- A compact row keeps the date, property type, market, price, area, price per m², address, coordinates, parcel id, transaction id, markers for computed or approximated values, hazard flags, the shared-deed warning and the ownership share.
+- A compact row drops the county and voivodeship, plan designation, building details, deed fields, rooms and floor.
+- New optional `format` parameter: `compact` (default) or `full`. `format="full"` returns the full row exactly as before.
+- A compact answer ends with a one-line legend for the bracketed markers. The header, paging, summary and notes are the same in both formats.
+- With `summaryOnly=true` (`search_transactions`, `search_by_area`) there are no rows and `format` has no effect.
+
+## 0.20.0
+
+### `search_transactions` says when a date filter dropped undated rows
+
+- Some transactions have no recorded date, so `dateFrom` / `dateTo` silently exclude them. When that happens,
+  the answer now ends with `Note: <N> more transactions match the other filters but have no recorded date, so the date filter excludes them.`
+  The count shows as `≥` followed by the number when it hit the counting limit.
+- The note also appears when a date-filtered list answer is empty (not on summary-only answers), so an empty list no longer reads as "no history".
+- Without a date filter, or with nothing excluded, the response is unchanged.
+
+## 0.19.0
+
+### More explanation in answers
+
+- An empty result now lists the filters that were applied. With `propertyType=building`, it also hints that a house with a plot is classed as `developed_land`.
+- Results sorted by price carry a note when they include fractional ownership shares, whose prices are not comparable to whole-property prices.
+- A note appears when `transactionType` is not set, since the results then mix transaction types.
+- Valuations with `Confidence: low` now state the reason and the scale of confidence.
+- Tool descriptions for `propertyType` and `maxFootprintArea` are clearer.
+- Answer text only: no changes to parameters or defaults.
+
+## 0.18.1
+
+### Clearer next-step hints along the parcel path
+
+- `list_parcels_in_area` rows without an outline now point to the free `resolve_parcel` lookup for area and centre, and to `get_parcel_report` for the full report.
+- A cadastral id that could not be confirmed live now gets its own answer: check the spelling, the parcel may have a new number after a division or merger, and the miss is not evidence that the parcel does not exist.
+- `get_parcel_report` ends with a next step: nearby transactions via `search_by_area` around the parcel centre.
+- Answer text only: no change to tool names, parameters or response shape.
+
 ## 0.18.0
 
 ### Paging through results: `page` on `search_by_area` and `search_by_polygon`
@@ -397,10 +668,10 @@ These are description and output-text refinements only; every existing call shap
   was reachable only as one section of the parcel dossier.
 
   It is the first tool in the parcel family that answers with a single layer, and it stays a named
-  exception rather than the start of a tool per layer: "can this land be taken out of agricultural use"
-  is often the only question asked before buying a plot, and answering it needs neither flood risk nor
-  heritage nor transport. Everything else about a parcel still belongs to `get_parcel_report` - one
-  call at a flat price, carrying this same classification as one of its sections.
+  exception rather than the start of a tool per layer: it answers one question, whether the land can
+  be taken out of agricultural use, and needs neither flood risk nor heritage nor transport. Everything
+  else about a parcel still belongs to `get_parcel_report` - one call at a flat price, carrying this
+  same classification as one of its sections.
 
   The categories and the grades come back as sets with no area attached to any of them, so the answer
   can never say which category prevails on the parcel and never gives a share. A parcel listing two

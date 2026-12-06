@@ -1,0 +1,20 @@
+{
+  "as_of": null,
+  "corpus_coverage": {
+    "as_of": "2000-01-01T00:00:00.000Z",
+    "basis": "cadastral_partial",
+    "counties": null,
+    "held_parcels": null,
+    "held_pct": null,
+    "note": "We hold near-complete coverage of the cadastral register, though not the whole of it and not live. For an area query we cannot say how much of it this shape covers: sizing it needs county boundaries we do not hold, and counting from the result would silently skip any county that returned nothing because we hold nothing there. Address the query by teryt or location to get the numbers.",
+    "source_parcels": null
+  },
+  "coverage": "not_covered",
+  "matches": [],
+  "query": {
+    "lat": 51.74,
+    "lng": 19.39,
+    "mode": "latlng"
+  },
+  "truncated": false
+}

@@ -1,0 +1,37 @@
+{
+  "as_of": "2000-01-01T00:00:00.000Z",
+  "corpus_coverage": {
+    "as_of": "2000-01-01T00:00:00.000Z",
+    "basis": "cadastral_partial",
+    "counties": null,
+    "held_parcels": null,
+    "held_pct": null,
+    "note": "We hold near-complete coverage of the cadastral register, though not the whole of it and not live. For an area query we cannot say how much of it this shape covers: sizing it needs county boundaries we do not hold, and counting from the result would silently skip any county that returned nothing because we hold nothing there. Address the query by teryt or location to get the numbers.",
+    "source_parcels": null
+  },
+  "coverage": "covered",
+  "matches": [
+    {
+      "area_m2": 17900,
+      "centroid": {
+        "lat": 51.752100000020945,
+        "lng": 19.40449999999951
+      },
+      "county_code": "9967",
+      "district": "Kampinos",
+      "has_geometry": true,
+      "id": "5eed0000-c703-4000-8000-000000000003",
+      "parcel_id": "996702_2.0001.23",
+      "parcel_key": "996702_2.0001.23",
+      "parcel_number": "23",
+      "precinct_code": "996702_2.0001",
+      "precinct_name": "Kampinos",
+      "road_parcel": false
+    }
+  ],
+  "query": {
+    "mode": "q",
+    "q": "Kampinos 23"
+  },
+  "truncated": false
+}

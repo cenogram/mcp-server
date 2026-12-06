@@ -2,8 +2,8 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "pl.cenogram/mcp-server",
   "title": "Cenogram - Polish Real Estate Prices & Parcel Data",
-  "description": "Polish real estate for AI: 8M+ deed transaction prices (RCN) + per-parcel context by cadastral ID",
-  "version": "0.18.0",
+  "description": "Polish real estate for AI: 9M+ deed transaction prices (RCN) + per-parcel context by cadastral ID",
+  "version": "0.34.0",
   "websiteUrl": "https://cenogram.pl/en/mcp?src=mcpregistry",
   "repository": {
     "url": "https://github.com/cenogram/mcp-server",
@@ -13,7 +13,7 @@
     {
       "registryType": "npm",
       "identifier": "@cenogram/mcp-server",
-      "version": "0.18.0",
+      "version": "0.34.0",
       "transport": {
         "type": "stdio"
       },

@@ -1,0 +1,34 @@
+[
+  {
+    "avg_price_m2": 15343,
+    "count": 1,
+    "district": "Praga-Południe",
+    "low_sample": true,
+    "max_date": "2025-02-26",
+    "median_price_m2": 15343
+  },
+  {
+    "avg_price_m2": 13583,
+    "count": 6,
+    "district": "Kontraktowo",
+    "low_sample": true,
+    "max_date": "2025-08-21",
+    "median_price_m2": 13500
+  },
+  {
+    "avg_price_m2": 11688,
+    "count": 1,
+    "district": "powiat kontraktowy A",
+    "low_sample": true,
+    "max_date": "2025-06-12",
+    "median_price_m2": 11688
+  },
+  {
+    "avg_price_m2": 9000,
+    "count": 1,
+    "district": "Próbkowo Dolne",
+    "low_sample": true,
+    "max_date": "2025-05-14",
+    "median_price_m2": 9000
+  }
+]

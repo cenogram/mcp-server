@@ -1,0 +1,194 @@
+{
+  "get_building_breakdown|populated": {
+    "isError": false,
+    "text": "Per-building breakdown (2 buildings):\n\n1. Residential (Mieszkalny) | footprint 250 m² (alt. measurement 280 m² — diverge) | storeys 3 | est. total floor area 750 m² [estimate: footprint × storeys, not from deed] | match confidence: high\n2. Farm/Utility (Gospodarczy) | footprint 40 m² | storeys 1 | est. total floor area 40 m² [estimate: footprint × storeys, not from deed] | match confidence: low\nLayer: buildings, transaction_id: 11111111-2222-3333-4444-555555555555\n---\nAPI tokens: 48 left (cost 4)"
+  },
+  "get_building_breakdown|empty": {
+    "isError": false,
+    "text": "No per-building data available for this transaction. Further queries of this layer in the same area will likely be empty too.\nLayer: buildings, transaction_id: 22222222-2222-3333-4444-555555555555\n---\nAPI tokens: 48 left (cost 4)"
+  },
+  "get_building_breakdown|unknown": {
+    "isError": true,
+    "text": "Error: Transaction not found"
+  },
+  "get_building_breakdown|missing": {
+    "isError": true,
+    "text": "transaction_id is required - copy the id from a search_transactions result"
+  },
+  "get_transaction_flood|populated": {
+    "isError": false,
+    "text": "Per-parcel flood-zone breakdown (1 parcel in a mapped flood-hazard zone):\n\n1. risk: high (~1-in-10-year) | source: river | 45% of the parcel in the worst-scenario zone | scenarios: river flood, 1-in-10-year\nLayer: flood, transaction_id: 11111111-2222-3333-4444-555555555555\n---\nAPI tokens: 48 left (cost 4)"
+  },
+  "get_transaction_flood|empty": {
+    "isError": false,
+    "text": "No mapped flood-hazard zone is recorded for this transaction's land (or the id was not found). Absence of a mapped zone is not a guarantee of safety — it is never asserted as 'no risk'.\nLayer: flood, transaction_id: 22222222-2222-3333-4444-555555555555\n---\nAPI tokens: 48 left (cost 4)"
+  },
+  "get_transaction_flood|unknown": {
+    "isError": true,
+    "text": "Error: Transaction not found"
+  },
+  "get_transaction_flood|missing": {
+    "isError": true,
+    "text": "transaction_id is required - copy the id from a search_transactions result"
+  },
+  "get_transaction_heritage|populated": {
+    "isError": false,
+    "text": "Per-parcel heritage-listing breakdown (1 parcel with a detected listing):\n\n1. status: listed (protected monument on/at the parcel) | entries: 1 | 45% of the parcel in the protected area\n   - building | Townhouse | function: residential | period: 19th c. | entered: 1967-05-12\n\nIndicative data — the regional heritage conservator makes the final, binding determination.\nLayer: heritage, transaction_id: 11111111-2222-3333-4444-555555555555\n---\nAPI tokens: 48 left (cost 4)"
+  },
+  "get_transaction_heritage|empty": {
+    "isError": false,
+    "text": "No heritage-listing records found for this transaction's parcels (or the id was not found). This is not a statement that the property is free of heritage protection — absence of a detection is never asserted as 'not listed'.\nLayer: heritage, transaction_id: 22222222-2222-3333-4444-555555555555\n---\nAPI tokens: 48 left (cost 4)"
+  },
+  "get_transaction_heritage|unknown": {
+    "isError": true,
+    "text": "Error: Transaction not found"
+  },
+  "get_transaction_heritage|missing": {
+    "isError": true,
+    "text": "transaction_id is required - copy the id from a search_transactions result"
+  },
+  "get_transaction_landslide|populated": {
+    "isError": false,
+    "text": "Per-parcel landslide-zone breakdown (1 parcel intersecting a mapped landslide-hazard zone):\n\n1. risk: landslide (a mapped landslide area) | 45% of the parcel in mapped zones | zones: landslide (record version date: 2021-03-15)\n\nNote: based on official landslide-hazard maps (1:10,000 scale). An intersection means the parcel overlaps a mapped hazard area, not that the parcel itself is a landslide.\nLayer: landslide, transaction_id: 11111111-2222-3333-4444-555555555555\n---\nAPI tokens: 48 left (cost 4)"
+  },
+  "get_transaction_landslide|empty": {
+    "isError": false,
+    "text": "No mapped landslide-hazard zone intersects this transaction's parcels (or the id was not found). Absence of mapped data is not a guarantee of safety — it is never asserted as 'no risk'.\nLayer: landslide, transaction_id: 22222222-2222-3333-4444-555555555555\n---\nAPI tokens: 48 left (cost 4)"
+  },
+  "get_transaction_landslide|unknown": {
+    "isError": true,
+    "text": "Error: Transaction not found"
+  },
+  "get_transaction_landslide|missing": {
+    "isError": true,
+    "text": "transaction_id is required - copy the id from a search_transactions result"
+  },
+  "get_transaction_subsurface|populated": {
+    "isError": false,
+    "text": "Per-parcel subsurface breakdown (1 parcel overlapping a mining terrain or a major groundwater reservoir):\n\n1. mining terrain: active, subsidence (extraction with surface deformation — the actual mining-damage risk), 30% of the parcel in the terrain | terrains: Example terrain, oversight: Regional mining office, valid until 2040-01-01 | groundwater reservoir: documented (reservoir extent only — not a restriction), 100% of the parcel in the reservoir | reservoirs: no. 101, Example reservoir, documented 1998, from 120 m, porous\n\nNote: a mining terrain is a legally defined zone of anticipated mining influence; its mapped location is approximate — an intersection is an advisory signal to verify with the competent mining-supervision authority (named per terrain as the oversight authority), not a legal determination. Some terrains with status 'active' carry a valid_until already in the past, because the register entry can lag behind the expiry of a concession. A groundwater reservoir's extent alone imposes NO restriction; a restriction would come only from an established protection zone, which is not published here. Absence of a match is never asserted as 'safe': the mining register covers concession areas, so historic or shallow workings may not appear, and an absent reservoir does not mean there is no groundwater beneath the parcel.\nLayer: subsurface, transaction_id: 11111111-2222-3333-4444-555555555555\n---\nAPI tokens: 48 left (cost 4)"
+  },
+  "get_transaction_subsurface|empty": {
+    "isError": false,
+    "text": "No mapped mining terrain or major groundwater reservoir overlaps this transaction's parcels (or the id was not found). Absence of mapped data is never asserted as 'safe' — the mining register covers concession areas, so historic or shallow workings may not appear.\nLayer: subsurface, transaction_id: 22222222-2222-3333-4444-555555555555\n---\nAPI tokens: 48 left (cost 4)"
+  },
+  "get_transaction_subsurface|unknown": {
+    "isError": true,
+    "text": "Error: Transaction not found"
+  },
+  "get_transaction_subsurface|missing": {
+    "isError": true,
+    "text": "transaction_id is required - copy the id from a search_transactions result"
+  },
+  "get_transaction_roads|populated": {
+    "isError": false,
+    "text": "Per-parcel road access (1 plot; distances from the plot boundary, \"~\" = approximate):\n\n1. access likely | rule v1 | public road: ~8 m (municipal, local), ~5 m to the carriageway edge | any road: ~8 m | major road: none within 3 km\n\nReference road-network snapshot as of 2025-04-01 (oldest of the plots shown).\n\nNote: access_indicator is geometric evidence measured from carriageway centrelines in reference road-network data. It does NOT determine legal access and says nothing about easements or rights of way, which are recorded in the land register and are not published here. Distances are approximate and measured from the plot boundary; a public road and a road of any kind are searched within 500 m, a motorway/expressway/dual-carriageway (a traffic-nuisance proxy, not access) within 3 km. A null distance means nothing of that kind within that radius — never a guarantee of absence.\nLayer: roads, transaction_id: 11111111-2222-3333-4444-555555555555\n---\nAPI tokens: 48 left (cost 4)"
+  },
+  "get_transaction_roads|empty": {
+    "isError": false,
+    "text": "No road-access data is available for this transaction (no linked plots, or the id was not found).\nLayer: roads, transaction_id: 22222222-2222-3333-4444-555555555555\n---\nAPI tokens: 48 left (cost 4)"
+  },
+  "get_transaction_roads|unknown": {
+    "isError": true,
+    "text": "Error: Transaction not found"
+  },
+  "get_transaction_roads|missing": {
+    "isError": true,
+    "text": "transaction_id is required - copy the id from a search_transactions result"
+  },
+  "get_transaction_surroundings|populated": {
+    "isError": false,
+    "text": "Per-parcel surroundings (1 plot; distance from the plot boundary to the nearest mapped object, \"~\" = approximate):\n\n1. cemetery: ~241 m | landfill (waste disposal): none within 3 km | sewage treatment plant: none within 2 km | industrial/storage area: ~890 m | large industrial plant: ~1500 m | intensive livestock farm: none within 3 km\nLayer: surroundings, transaction_id: 11111111-2222-3333-4444-555555555555\n---\nAPI tokens: 48 left (cost 4)"
+  },
+  "get_transaction_surroundings|empty": {
+    "isError": false,
+    "text": "No surroundings data is available for this transaction (no linked plots, or the id was not found).\nLayer: surroundings, transaction_id: 22222222-2222-3333-4444-555555555555\n---\nAPI tokens: 48 left (cost 4)"
+  },
+  "get_transaction_surroundings|unknown": {
+    "isError": true,
+    "text": "Error: Transaction not found"
+  },
+  "get_transaction_surroundings|missing": {
+    "isError": true,
+    "text": "transaction_id is required - copy the id from a search_transactions result"
+  },
+  "get_transaction_transit|populated": {
+    "isError": false,
+    "text": "Per-parcel public transport access (1 parcel with a stop nearby, from open GTFS data):\n\n1. Rail: 850 m (Central Station) | Tram: 300 m (Market Square) | Bus: 120 m (Post Office)\n\nNote: distances are from open public-transport schedules (GTFS format); coverage is cities and national rail, not every rural area. A mode missing above means no stop of that mode was found within its distance cap — never read as 'no public transport access'.\nLayer: transit, transaction_id: 11111111-2222-3333-4444-555555555555\n---\nAPI tokens: 48 left (cost 4)"
+  },
+  "get_transaction_transit|empty": {
+    "isError": false,
+    "text": "No public transport stop is recorded near this transaction's land in any mode (or the id was not found). Note: distances are from open public-transport schedules (GTFS format); coverage is cities and national rail, not every rural area. A mode missing above means no stop of that mode was found within its distance cap — never read as 'no public transport access'.\nLayer: transit, transaction_id: 22222222-2222-3333-4444-555555555555\n---\nAPI tokens: 48 left (cost 4)"
+  },
+  "get_transaction_transit|unknown": {
+    "isError": true,
+    "text": "Error: Transaction not found"
+  },
+  "get_transaction_transit|missing": {
+    "isError": true,
+    "text": "transaction_id is required - copy the id from a search_transactions result"
+  },
+  "get_transaction_permits|populated": {
+    "isError": false,
+    "text": "Building permits & notifications on record for this transaction's parcels (2 records):\n\n1. permit | intent: multi_family | works: new_construction | category: XIII | status: granted | date: 2024-05-20 | authority: Starost | address: Example St 5, Example City | volume: 4200 m³\n2. notification | works: extension | category: I | date: 2025-01-10 | authority: Starost\n\nScope: permits are held once a decision has been issued, and notifications only where they were accepted without objection; cases registered since 2016. Pending cases and the outcome of a decision are not part of the data, so this list does not show that nothing more was planned.\nLayer: permits, transaction_id: 11111111-2222-3333-4444-555555555555\n---\nAPI tokens: 48 left (cost 4)"
+  },
+  "get_transaction_permits|empty": {
+    "isError": false,
+    "text": "No building permit or works notification is on record for this transaction's parcels. Permits are held once a decision has been issued, and notifications only where they were accepted without objection; cases registered since 2016 are matched by the parcel's current identifier — an empty list is never a statement that nothing was ever planned.\nLayer: permits, transaction_id: 22222222-2222-3333-4444-555555555555\n---\nAPI tokens: 48 left (cost 4)"
+  },
+  "get_transaction_permits|unknown": {
+    "isError": true,
+    "text": "Error: Transaction not found"
+  },
+  "get_transaction_permits|missing": {
+    "isError": true,
+    "text": "transaction_id is required - copy the id from a search_transactions result"
+  },
+  "get_transaction_planning|populated": {
+    "isError": false,
+    "text": "General plan (plan ogólny) zoning for this transaction's land (1 planning zone):\n\n1. MW — Multi-family housing | 100% of the parcel | max building height: 22 m, max development intensity: 1.8, max built-up coverage: 40%, min biologically active area: 25%\n\nNote: shares are relative to the cadastral parcel geometry; base-zone and overlay shares are independent (overlays may sit on top of zones), so they need not add up to 100%.\nLayer: planning, transaction_id: 11111111-2222-3333-4444-555555555555\n---\nAPI tokens: 48 left (cost 4)"
+  },
+  "get_transaction_planning|empty": {
+    "isError": false,
+    "text": "No published general plan (plan ogólny) data is available for this transaction's municipality yet — this is NOT a statement that no plan exists. General plans are still being adopted across Poland, so coverage grows over time.\nLayer: planning, transaction_id: 22222222-2222-3333-4444-555555555555\n---\nAPI tokens: 48 left (cost 4)"
+  },
+  "get_transaction_planning|unknown": {
+    "isError": true,
+    "text": "Error: Transaction not found"
+  },
+  "get_transaction_planning|missing": {
+    "isError": true,
+    "text": "transaction_id is required - copy the id from a search_transactions result"
+  },
+  "get_transaction_farmland|populated": {
+    "isError": false,
+    "text": "Per-parcel agricultural land-eligibility (1 of 1 linked parcel with a matched eligible area):\n\n1. eligible agricultural area: 3984 m² | 87% of the parcel | 2 features\n\nOfficial nationwide agricultural land-eligibility data (updated weekly); this snapshot as of 2026-07-01.\nLayer: farmland, transaction_id: 11111111-2222-3333-4444-555555555555\n---\nAPI tokens: 48 left (cost 4)"
+  },
+  "get_transaction_farmland|empty": {
+    "isError": false,
+    "text": "No eligible agricultural area found for the linked parcels (or the id was not found). This is not a statement that the property is non-agricultural — absence of a match is never asserted as \"not agricultural\".\nLayer: farmland, transaction_id: 22222222-2222-3333-4444-555555555555\n---\nAPI tokens: 48 left (cost 4)"
+  },
+  "get_transaction_farmland|unknown": {
+    "isError": true,
+    "text": "Error: Transaction not found"
+  },
+  "get_transaction_farmland|missing": {
+    "isError": true,
+    "text": "transaction_id is required - copy the id from a search_transactions result"
+  },
+  "get_transaction_nature|populated": {
+    "isError": false,
+    "text": "Per-parcel nature breakdown (1 parcel with a forest or protected-area signal):\n\n1. forest: overlaps the parcel (35% of area) | protection: national park | build restriction: statutory_ban (a build ban that follows directly from the Nature Protection Act (national parks and reserves), with statutory exceptions — not a ruling on any specific project) | 60% of the parcel under protection | areas: Example National Park\n\nNote: forest_distance_m is the nearest forest within 2 km (0 = the parcel overlaps forest). building_restriction names the SOURCE of the restriction (statute vs the act that established the area), not the outcome of any permitting case; an empty result is never a statement that building is allowed — this layer does not cover local zoning plans, planning-permission decisions or areas under designation. A buffer zone around a park or reserve IS reported, as form 'buffer_zone' at rank 6, and never as a statutory ban. Forest coverage is mainly publicly-managed land, so private forests may be incomplete.\nLayer: nature, transaction_id: 11111111-2222-3333-4444-555555555555\n---\nAPI tokens: 48 left (cost 4)"
+  },
+  "get_transaction_nature|empty": {
+    "isError": false,
+    "text": "No forest within 2 km and no protected natural area overlaps this transaction's parcels (or the id was not found). An empty result is never a statement that building is allowed — this layer does not cover local zoning plans, planning-permission decisions or areas under designation.\nLayer: nature, transaction_id: 22222222-2222-3333-4444-555555555555\n---\nAPI tokens: 48 left (cost 4)"
+  },
+  "get_transaction_nature|unknown": {
+    "isError": true,
+    "text": "Error: Transaction not found"
+  },
+  "get_transaction_nature|missing": {
+    "isError": true,
+    "text": "transaction_id is required - copy the id from a search_transactions result"
+  }
+}

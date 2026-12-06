@@ -55,8 +55,13 @@ describe("mapMarketType", () => {
     expect(mapMarketType(undefined)).toBeUndefined();
   });
 
-  it("returns undefined for unknown value", () => {
-    expect(mapMarketType("other")).toBeUndefined();
+  it("passes 'unknown' through as the NULL sentinel", () => {
+    expect(mapMarketType("unknown")).toBe("unknown");
+  });
+
+  it("throws for a value outside the list instead of dropping the filter", () => {
+    expect(() => mapMarketType("other")).toThrow(/marketType must be one of/);
+    expect(() => mapMarketType("toString")).toThrow(/marketType must be one of/);
   });
 });
 
@@ -329,6 +334,45 @@ describe("get_parcel_report rate limit guidance", () => {
   });
 });
 
+describe("get_parcel_report preset argument", () => {
+  const report = () => recordTools().find((t) => t.name === "get_parcel_report")!;
+  const preset = () => report().schema!.preset as { safeParse: (v: unknown) => { success: boolean } };
+
+  it("is optional and closed to the four presets", () => {
+    expect(Object.keys(report().schema ?? {})).toEqual(["parcelId", "preset"]);
+    expect(preset().safeParse(undefined).success).toBe(true);
+    for (const ok of ["full", "zoning", "mpzp", "land_class"]) expect(preset().safeParse(ok).success, ok).toBe(true);
+    for (const bad of ["Zoning", "planning", "MPZP", "land-class", "landclass"]) expect(preset().safeParse(bad).success, bad).toBe(false);
+  });
+
+  it("tells an assistant to use zoning for a plan or designation question, and what it costs", () => {
+    expect(report().description).toContain('preset="zoning"');
+    expect(report().description).toMatch(/plan or designation/);
+    expect(report().description).toContain('(preset="zoning": 11)');
+  });
+
+  it("prices the single-section presets: 4 for an answer, 1 for a checked negative, refund otherwise", () => {
+    expect(report().description).toContain('preset="mpzp" and preset="land_class" cost 4 each');
+    expect(report().description).toContain("a checked negative (no_plan, covered_no_data) costs 1");
+    expect(report().description).toContain("unknown, not_covered and not_computed are refunded");
+  });
+
+  it("lists section states without billing words: the charge depends on the whole report, not on one state", () => {
+    const states = report().description!.split("\n").find((l) => l.startsWith("Section states:"))!;
+    expect(states).toContain("not_covered (outside our data)");
+    expect(states).toContain("not_computed (timed out");
+    expect(states).not.toMatch(/billed|refunded/i);
+  });
+
+  it("keeps the local plan (MPZP) apart from the general plan (POG) in the report and mpzp descriptions", () => {
+    const mpzp = recordTools().find((t) => t.name === "get_parcel_mpzp")!;
+    expect(report().description).toMatch(/general-plan zoning \(POG\)/);
+    expect(mpzp.description).toContain("It is not the general plan (POG");
+    expect(mpzp.description).toContain('get_parcel_report(preset="zoning")');
+    expect(mpzp.description).not.toMatch(/only source|the only/i);
+  });
+});
+
 function landClassTool(): RecordedTool {
   const found = recordTools().find((t) => t.name === "get_parcel_land_class");
   expect(found, "get_parcel_land_class is not registered").toBeDefined();
@@ -391,5 +435,58 @@ describe("get_parcel_land_class registration", () => {
 
   it("carries no guarded term in its description", () => {
     expect(findGuardToken(landClassTool().description)).toBeNull();
+  });
+});
+
+// ── Registration and argument schema: get_parcel_mpzp ────────────────
+//
+// The description is what keeps an assistant from answering "the local plan" with the general plan (or the
+// reverse), so the test pins that it names both instruments, the alternative tool and the billing rule.
+
+function mpzpTool(): RecordedTool {
+  const found = recordTools().find((t) => t.name === "get_parcel_mpzp");
+  expect(found, "get_parcel_mpzp is not registered").toBeDefined();
+  return found!;
+}
+
+describe("get_parcel_mpzp registration", () => {
+  it("is in the default set, not behind the experimental flag", () => {
+    expect(recordTools().map((t) => t.name)).toContain("get_parcel_mpzp");
+  });
+
+  it("takes exactly one argument: the parcel id", () => {
+    const schema = mpzpTool().schema;
+    expect(schema && Object.keys(schema)).toEqual(["parcelId"]);
+    const parcelId = schema!.parcelId as { safeParse: (v: unknown) => { success: boolean } };
+    expect(parcelId.safeParse("142907_2.0014.342/5").success).toBe(true);
+    expect(parcelId.safeParse("ab").success).toBe(false);
+  });
+
+  it("tells the local plan (MPZP) apart from the general plan (POG) and sends other questions to the report", () => {
+    const description = mpzpTool().description;
+    expect(description).toContain("MPZP");
+    expect(description).toContain("general plan (POG");
+    expect(description).toContain("get_parcel_report");
+    expect(description).toContain('get_transaction_layer(layer="planning")');
+  });
+
+  it("names the four states, the refund rule and the limit of what a plan extent says", () => {
+    const description = mpzpTool().description;
+    for (const state of ["in_plan", "no_plan", "unknown", "not_computed"]) {
+      expect(description, `state ${state} is not explained`).toContain(state);
+    }
+    expect(description).toContain("NEVER a claim that no plan exists");
+    expect(description).toContain("Costs 4 API tokens, refunded on unknown and not_computed");
+    expect(description).toContain("not a statement about what may be built");
+  });
+
+  it("has the report description list the local-plan layer and its own states", () => {
+    const report = recordTools().find((t) => t.name === "get_parcel_report")!;
+    expect(report.description).toContain("local plans (MPZP)");
+    expect(report.description).toContain("in_plan / no_plan / unknown");
+  });
+
+  it("carries no guarded term in its description", () => {
+    expect(findGuardToken(mpzpTool().description)).toBeNull();
   });
 });

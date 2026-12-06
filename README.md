@@ -6,7 +6,7 @@
 
 **Polish Real Estate Transaction & Parcel Data for AI**
 
-MCP server for Polish real estate data. Access 8M+ real estate transactions from the national Registry of Prices and Values (Rejestr Cen Nieruchomosci, RCN) - prices from notarial deeds, not listings - directly from Claude, Cursor, ChatGPT, Grok, or any MCP-compatible AI assistant. Beyond transaction prices, the server resolves cadastral parcels and adds per-parcel context: zoning, flood and landslide risk, heritage register, building permits and construction activity, public transport access, agricultural land classification, surrounding land use, nature - nearby forest and overlapping protected areas - what lies underground (mining terrains and major groundwater reservoirs), the land-use and soil-quality classification, and road access.
+MCP server for Polish real estate data. Access 9M+ real estate transactions from the national Registry of Prices and Values (Rejestr Cen Nieruchomosci, RCN) - prices from notarial deeds, not listings - directly from Claude, Cursor, ChatGPT, Grok, or any MCP-compatible AI assistant. Beyond transaction prices, the server resolves cadastral parcels and adds per-parcel context: zoning, flood and landslide risk, heritage register, building permits and construction activity, public transport access, agricultural land classification, surrounding land use, nature - nearby forest and overlapping protected areas - what lies underground (mining terrains and major groundwater reservoirs), the land-use and soil-quality classification, and road access.
 
 Data source: Polish national RCN registry (Rejestr Cen Nieruchomosci) | Platform: [cenogram.pl](https://cenogram.pl?src=mcpstdio)
 
@@ -20,16 +20,16 @@ Manage your keys at [cenogram.pl/ustawienia](https://cenogram.pl/ustawienia).
 
 ### Free tier
 
-New accounts start with 1,000 tokens and a 14-day trial of the Standard plan. After that the key keeps
+New accounts start with 400 tokens and a 14-day trial of the Standard plan. After that the key keeps
 working on 50 tokens a week - the balance is restored to 50 every 7 days rather than accumulating -
 with no expiry date and no card.
 
-A call costs 1 token for statistics, reference data, parcel identity and municipal context; 3 for a
+A call costs 1 token for statistics and municipal context; 3 for a
 transaction search (the list plus its summary; 1 with `summaryOnly`); 2 for a price histogram or a
 list of the parcels in an area; 4 for one context layer of
-a parcel or transaction; 5 for spatial search, parcel outlines, valuation and a multi-district
-comparison; 45 for `get_parcel_report`, which returns every layer at once. Location catalogues are
-free. Paid plans raise the allowance - see [cenogram.pl/api](https://cenogram.pl/api?src=mcpstdio#cennik).
+a transaction or one section of a parcel (`mpzp`, `land_class`); 5 for spatial search, parcel outlines, valuation and a multi-district
+comparison; 45 for `get_parcel_report`, which returns every layer at once (11 with `preset="zoning"`, the planning sections only). Location catalogues and parcel lookup
+are free. Paid plans raise the allowance - see [cenogram.pl/api](https://cenogram.pl/api?src=mcpstdio#cennik).
 
 ## Installation
 
@@ -239,7 +239,7 @@ You can also use the `--http` CLI flag instead of `MCP_TRANSPORT=http`.
 - "Jaka jest mediana cen mieszkan w Krakowie w 2025?"
 - "Pokaz transakcje z ulicy Pulawskiej 15 na Mokotowie"
 - "Znajdz transakcje na dzialce 126104_9.0015.201"
-- "Sprawdz plan miejscowy i ryzyko powodziowe dla dzialki 126104_9.0015.201"
+- "Sprawdz plan miejscowy (MPZP), plan ogolny (POG) i ryzyko powodziowe dla dzialki 126104_9.0015.201"
 - "Znajdz transakcje gruntow w promieniu 5km od centrum Wroclawia powyzej 500 000 PLN"
 - "Porownaj ceny mieszkan na Mokotowie i Woli"
 - "Pokaz rozklad cen nieruchomosci w Polsce"
@@ -248,7 +248,7 @@ You can also use the `--http` CLI flag instead of `MCP_TRANSPORT=http`.
 - "What's the median apartment price in Krakow in 2025?"
 - "Show transactions at Pulawska 15 in Mokotow"
 - "Find all transactions on parcel 126104_9.0015.201 and then search nearby"
-- "Check the zoning and flood risk for parcel 126104_9.0015.201"
+- "Check the local plan (MPZP), the general plan (POG) and the flood risk for parcel 126104_9.0015.201"
 - "Find land transactions within 5km of Wroclaw center above 500,000 PLN"
 - "Compare apartment prices in Mokotow and Wola districts"
 - "Show the price distribution of real estate in Poland"
@@ -257,35 +257,21 @@ You can also use the `--http` CLI flag instead of `MCP_TRANSPORT=http`.
 
 | Tool | Description | Key Parameters |
 |---|---|---|
-| `search_transactions` | Search transactions with filters | location, street, buildingNumber, parcelId, propertyType, marketType, price/date/area range |
-| `get_price_statistics` | Price/m2 stats by location (residential only); last 24 months by default, the answer states the period | location (optional), period (`24m`\|`all`), dateFrom/dateTo |
-| `get_price_distribution` | Price histogram | bins, maxPrice |
-| `search_by_area` | Search transactions by geographic radius | latitude, longitude, radiusKm |
+| `search_transactions` | Search transactions with filters, by place, by radius around a point or inside a GeoJSON polygon | location, street, buildingNumber, parcelId, or latitude + longitude + radiusKm, or polygon; propertyType, marketType (primary, secondary or unknown = none recorded), price/date/area range |
+| `get_price_statistics` | Price/m2 stats by location (residential only); last 24 months by default, the answer states the period | location (optional), teryt (optional, county or Warszawa district), period (`24m`\|`all`), dateFrom/dateTo |
+| `get_price_distribution` | Price histogram for Poland or one area | bins, maxPrice; location or teryt (optional) |
 | `get_market_overview` | Database overview and stats | (none) |
 | `list_locations` | List available locations | search (optional) |
-| `search_parcels` | Search parcels by cadastral ID prefix | q (parcel ID prefix, min 3 chars) |
 | `list_parcels_in_area` | List the cadastral parcels in an area - light list or full outlines | teryt, location, bbox, lat + lng + radiusKm, or polygon; includeGeometry, minArea/maxArea, street/buildingNumber, cursor |
-| `search_by_polygon` | Search transactions within a GeoJSON polygon | polygon, propertyType, dateFrom/dateTo |
 | `compare_locations` | Compare stats across 2-5 districts | districts (comma-separated), propertyType |
-| `get_building_breakdown` | Per-building breakdown for one transaction (footprint, storeys, est. floor area) | transaction_id (UUID from a search result) |
-| `get_parcel_report` | Composite dossier for one parcel: core, 13 enrichment layers, transaction history, local price context (median zł/m² per property type for the county and the gmina), municipal context and a parcel-shape section (bounding rectangle, widest inscribed circle, shape class, area away from the boundaries - geometry of the outline only) | parcelId (cadastral id or UUID) |
-| `resolve_parcel` | Resolve a parcel to its cadastral identity | parcelId, q (full cadastral id or 'locality + parcel number' - not a street address), or lat + lng |
+| `get_transaction_layer` | One layer for one transaction from a search result, one per call: buildings, flood, heritage, landslide, subsurface, roads, surroundings, transit, permits, planning, farmland, nature or properties (every property of the transaction with shares, prices and objects) | transaction_id (UUID from a search result), layer |
+| `get_parcel_report` | Composite dossier for one parcel: core, 14 enrichment layers, transaction history, local price context (median zł/m² per property type for the county and the gmina), municipal context and a parcel-shape section (bounding rectangle, widest inscribed circle, shape class, area away from the boundaries - geometry of the outline only) | parcelId (cadastral id or UUID); preset (`full` default; `zoning`: parcel core plus the local plan, general plan and nearby-deeds signal, 11 tokens; `mpzp`: core plus the local plans only, 4 tokens; `land_class`: core plus the land-use and soil classification only, 4 tokens) |
+| `resolve_parcel` | Resolve a parcel to its cadastral identity, or list parcels by cadastral id prefix | parcelId, q (full cadastral id or 'locality + parcel number' - not a street address), lat + lng, or prefix (min 3 chars; limit 1-10) |
 | `get_demographics` | Population and demographic context for a location | location or teryt, year (or yearFrom/yearTo), category |
 | `get_infrastructure_signals` | Municipal infrastructure signals (tenders, utilities, capital spending) | location or teryt |
 | `estimate_value` | Comparable-sales value estimate for an apartment | area, plus lat + lng or parcelId; rooms, market |
 | `estimate_land_value` | Comparable-sales value estimate for undeveloped land (building plot or farmland), per m² and per hectare | lat + lng (area required) or parcelId (area from the cadastre); landType, mpzpDesignation |
-| `get_transaction_flood` | Flood risk for the property in a transaction | transaction_id (UUID from a search result) |
-| `get_transaction_heritage` | Heritage-register status for the property | transaction_id |
-| `get_transaction_landslide` | Landslide risk for the property | transaction_id |
-| `get_transaction_surroundings` | Nuisance and land-use context around the property | transaction_id |
-| `get_transaction_transit` | Public transport accessibility for the property | transaction_id |
-| `get_transaction_permits` | Building permits recorded for the property | transaction_id |
 | `get_permits_in_area` | Building permits and works notifications registered since 2016 around a point (issued decisions only), as a list plus a year × category aggregate | lat + lng; radiusKm (max 2), dateFrom, dateTo, intent, categories, excludeCategories, worksType, limit, cursor, aggregateOnly |
-| `get_transaction_planning` | Local zoning and planning status for the property | transaction_id |
-| `get_transaction_farmland` | Agricultural land-use classification for the property | transaction_id |
-| `get_transaction_nature` | Nearby forest and overlapping protected natural areas for the property | transaction_id |
-| `get_transaction_subsurface` | Mining terrains and major groundwater reservoirs under the property | transaction_id |
-| `get_transaction_roads` | Geometric evidence of road access for the property (distances, road class, access indicator) | transaction_id |
 
 ### Location naming
 
@@ -311,7 +297,7 @@ Results include parcel IDs and GPS coordinates, enabling multi-step research:
 ```
 1. Search by address    -> search_transactions(location="Mokotow", street="Pulawska", buildingNumber="15")
 2. Note parcel_id and coordinates from results
-3. Search nearby        -> search_by_area(lat=52.19, lng=21.01, radiusKm=2, propertyType="unit")
+3. Search nearby        -> search_transactions(latitude=52.19, longitude=21.01, radiusKm=2, propertyType="unit")
 4. Compare prices       -> get_price_statistics(location="Mokotow")
 ```
 
@@ -330,11 +316,11 @@ a truncated answer as the parcel list of the area.
 
 ## Data
 
-- **8M+ transactions** from all of Poland (380 counties)
+- **9M+ transactions** from all of Poland (380 counties)
 - **Date range:** 2003 - present
 - **Source:** Polish national RCN registry (Rejestr Cen Nieruchomosci)
 - **Refresh:** periodic updates from RCN
-- **Per-parcel context:** zoning, flood and landslide risk, heritage register, building permits and construction activity, transit access, agricultural land use, surroundings, nature (nearby forest and protected areas), subsurface (mining terrains and major groundwater reservoirs), land-use and soil-quality classification, and road access - addressable by cadastral ID
+- **Per-parcel context:** local plans (MPZP), general-plan zoning, flood and landslide risk, heritage register, building permits and construction activity, transit access, agricultural land use, surroundings, nature (nearby forest and protected areas), subsurface (mining terrains and major groundwater reservoirs), land-use and soil-quality classification, and road access - addressable by cadastral ID
 
 ## Troubleshooting
 

@@ -1,0 +1,23 @@
+[
+  {
+    "code": "996707_1.0003",
+    "level": "precinct",
+    "name": "996707_1.0003",
+    "parent_name": "Kontraktowo",
+    "typeName": null
+  },
+  {
+    "code": "996707_1.0002",
+    "level": "precinct",
+    "name": "Kontraktowo Południe",
+    "parent_name": "Kontraktowo",
+    "typeName": null
+  },
+  {
+    "code": "996707_1.0001",
+    "level": "precinct",
+    "name": "Kontraktowo Północ",
+    "parent_name": "Kontraktowo",
+    "typeName": null
+  }
+]

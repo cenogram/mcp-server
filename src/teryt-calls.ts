@@ -9,7 +9,11 @@ export type TerytTool =
   | "get_infrastructure_signals"
   | "get_flood_risk"
   | "get_rental_yield"
-  | "get_price_spread";
+  | "get_price_spread"
+  | "get_offer_market"
+  | "list_developer_investments"
+  | "get_price_distribution"
+  | "get_price_statistics";
 
 type Unit = Pick<LocationItem, "code" | "level" | "typeName">;
 
@@ -23,6 +27,8 @@ const COUNTY_OR_FINER: ReadonlySet<TerytTool> = new Set([
   "get_flood_risk",
   "get_rental_yield",
   "get_price_spread",
+  "get_offer_market",
+  "list_developer_investments",
 ]);
 
 /** Whether a tool rejects a 2-digit voivodeship code. */
@@ -41,7 +47,11 @@ export function terytArgForTool(tool: TerytTool, unit: Unit, precinct: PrecinctF
   switch (tool) {
     case "search_transactions":
     case "list_parcels_in_area":
+    case "get_price_distribution":
       return code;
+    case "get_price_statistics":
+      // A county or a Warszawa district only; a gmina code is an error there.
+      return /^(?:\d{4}|1465\d{2})$/.test(code) ? code : null;
     case "get_demographics":
       if (level === "precinct") return precinct === "municipality" ? municipalityPrefix(code) : null;
       return code;
@@ -49,7 +59,9 @@ export function terytArgForTool(tool: TerytTool, unit: Unit, precinct: PrecinctF
     case "get_flood_risk":
     case "get_rental_yield":
     case "get_price_spread":
-      // Yield and spread narrow a gmina code to its county (with a note), as flood risk does.
+    case "get_offer_market":
+    case "list_developer_investments":
+      // Yield and spread narrow a gmina code to its county (with a note), as flood risk does; investments keep it.
       if (level === "voivodeship") return null;
       if (level === "precinct") return precinct === "municipality" ? municipalityPrefix(code) : null;
       return code;

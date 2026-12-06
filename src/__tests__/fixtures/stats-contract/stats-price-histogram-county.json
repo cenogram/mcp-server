@@ -1,0 +1,66 @@
+[
+  {
+    "bucket": 2,
+    "count": 1,
+    "low_sample": true,
+    "max_date": "2025-03-03",
+    "range_max": "300000",
+    "range_min": "150000"
+  },
+  {
+    "bucket": 3,
+    "count": 3,
+    "low_sample": true,
+    "max_date": "2025-05-14",
+    "range_max": "450000",
+    "range_min": "300000"
+  },
+  {
+    "bucket": 4,
+    "count": 3,
+    "low_sample": true,
+    "max_date": "2025-06-12",
+    "range_max": "600000",
+    "range_min": "450000"
+  },
+  {
+    "bucket": 5,
+    "count": 1,
+    "low_sample": true,
+    "max_date": "2024-07-30",
+    "range_max": "750000",
+    "range_min": "600000"
+  },
+  {
+    "bucket": 6,
+    "count": 2,
+    "low_sample": true,
+    "max_date": "2025-01-20",
+    "range_max": "900000",
+    "range_min": "750000"
+  },
+  {
+    "bucket": 7,
+    "count": 1,
+    "low_sample": true,
+    "max_date": "2025-08-21",
+    "range_max": "1050000",
+    "range_min": "900000"
+  },
+  {
+    "bucket": 8,
+    "count": 2,
+    "low_sample": true,
+    "max_date": "2025-04-09",
+    "range_max": "1200000",
+    "range_min": "1050000"
+  },
+  {
+    "bucket": 11,
+    "count": 1,
+    "low_sample": true,
+    "max_date": "2024-12-18",
+    "range_max": "1650000",
+    "range_min": "1500000"
+  }
+]

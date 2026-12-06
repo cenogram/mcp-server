@@ -1,0 +1,36 @@
+{
+  "templateVersion": "2.2",
+  "case": "synthetic_not_loaded",
+  "description": "A transaction whose deed data is not loaded: Uwagi opens with the not loaded entry, the property and object columns are empty and no Nieruchomości or Obiekty rows exist. A loaded transaction sits next to it; its locality comes from the search row because its objects have none. Not loaded rows with a search row show its type, address, voivodeship and county: a primary-market row without VAT (VAT entry in Uwagi), a flat priced under 5 000 zł (price entry) and a village plot at the same price (no entry, land alone).",
+  "input": [
+    {"id":"SYN-N-1"},
+    {"id":"SYN-N-2"},
+    {"id":"SYN-N-3"},
+    {"id":"SYN-N-4"},
+    {"id":"SYN-N-5"}
+  ],
+  "expected": {
+    "Transakcje": {
+      "headers": ["Lp.","Data aktu notarialnego","ID transakcji","Nr transakcji","Sygnatura aktu","Liczba transakcji w tym akcie","Rodzaj transakcji","Rynek","Cena transakcji brutto [zł]","VAT transakcji [zł]","Cena netto [zł]","Cena za m² [zł/m²]","Pow. podstawy ceny za m² [m²]","Suma pow. lokali [m²]","Pow. lokali z udziałem 1/1 [m²]","Pow. lokali z udziałem innym niż 1/1 [m²]","Suma pow. działek [m²]","Pow. działek z udziałem 1/1 [m²]","Pow. działek z udziałem innym niż 1/1 [m²]","Województwo","Powiat","Gmina","Nr obrębu","Obręb","Miejscowość","Ulica","Nr budynku","Sprzedający","Kupujący","Liczba nieruchomości","Typy nieruchomości","Rodzaje prawa","Udziały","Ceny nieruchomości brutto [zł]","VAT w nieruchomościach (suma) [zł]","Pow. gruntu z aktu [m²]","Liczba działek","ID działek","Działka: użytek","Działka: MPZP","Liczba budynków","Budynek: ID","Budynek: typ","Liczba lokali","ID lokali","Lokal: funkcja","Lokal: pow. przynależna [m²]","Lokal: izby","Lokal: piętro","Uwagi"],
+      "rows": [
+        [{"t":"n","v":"1"},{"t":"d","v":"2026-03-01"},{"t":"s","v":"SYN-N-1"},null,null,null,{"t":"s","v":"wolny rynek"},{"t":"s","v":"rynek wtórny"},{"t":"n","v":"250000.00"},null,null,{"t":"n","v":"500.00"},{"t":"n","v":"500"},null,null,null,{"t":"n","v":"500"},{"t":"n","v":"500"},{"t":"n","v":"0"},{"t":"s","v":"małopolskie"},{"t":"s","v":"Kraków"},{"t":"s","v":"Kraków-Podgórze"},{"t":"s","v":"0053"},null,{"t":"s","v":"Kraków"},null,null,{"t":"s","v":"osoba fizyczna"},{"t":"s","v":"osoba fizyczna"},{"t":"n","v":"1"},{"t":"s","v":"gruntowa niezabudowana"},{"t":"s","v":"własność nieruchomości gruntowej"},{"t":"s","v":"1/1"},{"t":"n","v":"250000.00"},null,null,{"t":"n","v":"1"},{"t":"s","v":"126104_9.0053.200"},null,null,{"t":"n","v":"0"},null,null,{"t":"n","v":"0"},null,null,null,null,null,null],
+        [{"t":"n","v":"2"},{"t":"d","v":"2026-02-20"},{"t":"s","v":"SYN-N-2"},{"t":"s","v":"N-2"},null,null,{"t":"s","v":"wolny rynek"},{"t":"s","v":"rynek wtórny"},{"t":"n","v":"90000.00"},null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,{"t":"s","v":"osoba fizyczna"},{"t":"s","v":"osoba fizyczna"},null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,{"t":"s","v":"szczegóły aktu nie zostały wczytane, dane z wyszukiwarki"}],
+        [{"t":"n","v":"3"},{"t":"d","v":"2026-02-21"},{"t":"s","v":"SYN-N-3"},{"t":"s","v":"N-3"},null,null,{"t":"s","v":"wolny rynek"},{"t":"s","v":"rynek pierwotny"},{"t":"n","v":"95000.00"},null,null,null,null,null,null,null,null,null,null,{"t":"s","v":"małopolskie"},{"t":"s","v":"Kraków"},null,null,null,{"t":"s","v":"Kraków"},{"t":"s","v":"Dietla"},{"t":"s","v":"9"},{"t":"s","v":"osoba fizyczna"},{"t":"s","v":"osoba fizyczna"},null,{"t":"s","v":"lokalowa"},null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,{"t":"s","v":"szczegóły aktu nie zostały wczytane, dane z wyszukiwarki; brak danych o VAT (rynek pierwotny)"}],
+        [{"t":"n","v":"4"},{"t":"d","v":"2026-02-22"},{"t":"s","v":"SYN-N-4"},{"t":"s","v":"N-4"},null,null,{"t":"s","v":"wolny rynek"},{"t":"s","v":"rynek wtórny"},{"t":"n","v":"4000.00"},null,null,null,null,null,null,null,null,null,null,{"t":"s","v":"małopolskie"},{"t":"s","v":"Kraków"},null,null,null,{"t":"s","v":"Kraków"},null,null,{"t":"s","v":"osoba fizyczna"},{"t":"s","v":"osoba fizyczna"},null,{"t":"s","v":"lokalowa"},null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,{"t":"s","v":"szczegóły aktu nie zostały wczytane, dane z wyszukiwarki; cena poniżej 5 000 zł, do sprawdzenia w akcie"}],
+        [{"t":"n","v":"5"},{"t":"d","v":"2026-02-23"},{"t":"s","v":"SYN-N-5"},{"t":"s","v":"N-5"},null,null,{"t":"s","v":"wolny rynek"},{"t":"s","v":"rynek wtórny"},{"t":"n","v":"4000.00"},null,null,null,null,null,null,null,null,null,null,{"t":"s","v":"małopolskie"},{"t":"s","v":"krakowski"},null,null,null,{"t":"s","v":"Zabierzów"},null,null,{"t":"s","v":"osoba fizyczna"},{"t":"s","v":"osoba fizyczna"},null,{"t":"s","v":"gruntowa niezabudowana"},null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,{"t":"s","v":"szczegóły aktu nie zostały wczytane, dane z wyszukiwarki"}]
+      ]
+    },
+    "Nieruchomości": {
+      "headers": ["Lp.","ID transakcji","Lp. nieruchomości","Typ nieruchomości","Rodzaj prawa","Udział","Cena nieruchomości brutto [zł]","VAT [zł]","Pow. gruntu z aktu","Jednostka wg pliku","Uwaga do powierzchni","Liczba działek","Liczba budynków","Liczba lokali"],
+      "rows": [
+        [{"t":"n","v":"1"},{"t":"s","v":"SYN-N-1"},{"t":"n","v":"1"},{"t":"s","v":"gruntowa niezabudowana"},{"t":"s","v":"własność nieruchomości gruntowej"},{"t":"s","v":"1/1"},{"t":"n","v":"250000.00"},null,null,null,null,{"t":"n","v":"1"},{"t":"n","v":"0"},{"t":"n","v":"0"}]
+      ]
+    },
+    "Obiekty": {
+      "headers": ["Lp.","ID transakcji","Lp. nieruchomości","Typ obiektu","ID obiektu","Do sumowania","Powierzchnia","Jednostka wg pliku","Powierzchnia [m²]","Cena składowej [zł]","VAT [zł]","Miejscowość","Ulica","Nr budynku","Użytek gruntowy","Przeznaczenie MPZP","Typ budynku","Pow. użytkowa budynku","Jednostka pow. użytkowej","Funkcja lokalu","Pow. przynależna","Jednostka pow. przynależnej","Liczba izb","Piętro"],
+      "rows": [
+        [{"t":"n","v":"1"},{"t":"s","v":"SYN-N-1"},{"t":"n","v":"1"},{"t":"s","v":"działka"},{"t":"s","v":"126104_9.0053.200"},{"t":"s","v":"tak"},{"t":"n","v":"0.0500"},{"t":"s","v":"ha"},{"t":"n","v":"500"},null,null,null,null,null,null,null,null,null,null,null,null,null,null,null]
+      ]
+    }
+  }
+}

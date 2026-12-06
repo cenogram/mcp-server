@@ -1,0 +1,16 @@
+{
+  "avg_area": 2381.6,
+  "calculation": {
+    "excluded": [
+      "fractional_share",
+      "non_market_deeds"
+    ],
+    "low_sample": true,
+    "price_basis": "market"
+  },
+  "max_date": "2025-08-04",
+  "median_price_m2": 622.67,
+  "min_date": "2019-11-27",
+  "n_market": 11,
+  "total": 15
+}

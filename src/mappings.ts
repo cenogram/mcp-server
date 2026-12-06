@@ -19,9 +19,10 @@ const PROPERTY_TYPE_MAP: Record<string, number> = {
   unit: 4,
 };
 
-const MARKET_TYPE_MAP: Record<string, number> = {
+const MARKET_TYPE_MAP: Record<string, number | "unknown"> = {
   primary: 1,
   secondary: 2,
+  unknown: "unknown", // sentinel string — API resolves to IS NULL condition
 };
 
 export function mapPropertyType(value: string | undefined): number | undefined {
@@ -29,8 +30,12 @@ export function mapPropertyType(value: string | undefined): number | undefined {
   return PROPERTY_TYPE_MAP[value];
 }
 
-export function mapMarketType(value: string | undefined): number | undefined {
+export function mapMarketType(value: string | undefined): number | "unknown" | undefined {
   if (!value) return undefined;
+  // A value outside the list must fail: dropping it would silently search every market.
+  if (!Object.prototype.hasOwnProperty.call(MARKET_TYPE_MAP, value)) {
+    throw new Error("marketType must be one of: primary, secondary, unknown.");
+  }
   return MARKET_TYPE_MAP[value];
 }
 
@@ -143,7 +148,7 @@ export const PARTY_TYPES: Record<number, string> = {
   7: "Other legal person",
 };
 
-// Land use (land_use) — RCN string codes from the GPKG, 5 values present.
+// Land use (land_use) — RCN string codes, 5 values present.
 export const LAND_USES: Record<string, string> = {
   gruntyZabudowaneIZurbanizowane: "Built-up and urbanized land",
   gruntyRolne: "Agricultural land",

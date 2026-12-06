@@ -1,0 +1,56 @@
+[
+  {
+    "code": "99",
+    "level": "voivodeship",
+    "match": "prefix",
+    "name": "Kontraktowe",
+    "parent_name": null,
+    "rcn_district": false,
+    "typeName": null
+  },
+  {
+    "code": "996707",
+    "level": "municipality",
+    "match": "prefix",
+    "name": "Kontraktowo",
+    "parent_name": "Powiat Kontraktowy A",
+    "rcn_district": true,
+    "typeName": "gmina miejska"
+  },
+  {
+    "code": "996707_1.0002",
+    "level": "precinct",
+    "match": "prefix",
+    "name": "Kontraktowo Południe",
+    "parent_name": "Kontraktowo",
+    "rcn_district": false,
+    "typeName": null
+  },
+  {
+    "code": "996707_1.0001",
+    "level": "precinct",
+    "match": "prefix",
+    "name": "Kontraktowo Północ",
+    "parent_name": "Kontraktowo",
+    "rcn_district": false,
+    "typeName": null
+  },
+  {
+    "code": "9967",
+    "level": "county",
+    "match": "infix",
+    "name": "Powiat Kontraktowy A",
+    "parent_name": "Kontraktowe",
+    "rcn_district": false,
+    "typeName": null
+  },
+  {
+    "code": "9968",
+    "level": "county",
+    "match": "infix",
+    "name": "Powiat Kontraktowy B",
+    "parent_name": "Kontraktowe",
+    "rcn_district": false,
+    "typeName": null
+  }
+]

@@ -1,0 +1,92 @@
+{
+  "avg_area": 2494.4,
+  "by_year": [
+    {
+      "from": "2019-06-01",
+      "low_sample": true,
+      "median_price_m2": null,
+      "n_market": 0,
+      "partial_year": true,
+      "to": "2019-12-31",
+      "total": 1,
+      "year": 2019
+    },
+    {
+      "from": "2020-01-01",
+      "low_sample": true,
+      "median_price_m2": null,
+      "n_market": 0,
+      "partial_year": false,
+      "to": "2020-12-31",
+      "total": 0,
+      "year": 2020
+    },
+    {
+      "from": "2021-01-01",
+      "low_sample": true,
+      "median_price_m2": null,
+      "n_market": 0,
+      "partial_year": false,
+      "to": "2021-12-31",
+      "total": 0,
+      "year": 2021
+    },
+    {
+      "from": "2022-01-01",
+      "low_sample": true,
+      "median_price_m2": null,
+      "n_market": 0,
+      "partial_year": false,
+      "to": "2022-12-31",
+      "total": 0,
+      "year": 2022
+    },
+    {
+      "from": "2023-01-01",
+      "low_sample": true,
+      "median_price_m2": null,
+      "n_market": 0,
+      "partial_year": false,
+      "to": "2023-12-31",
+      "total": 0,
+      "year": 2023
+    },
+    {
+      "from": "2024-01-01",
+      "low_sample": true,
+      "median_price_m2": null,
+      "n_market": 3,
+      "partial_year": false,
+      "to": "2024-12-31",
+      "total": 5,
+      "year": 2024
+    },
+    {
+      "from": "2025-01-01",
+      "low_sample": true,
+      "median_price_m2": 2146.34,
+      "n_market": 7,
+      "partial_year": true,
+      "to": "2025-09-30",
+      "total": 8,
+      "year": 2025
+    }
+  ],
+  "by_year_period": {
+    "from": "2019-06-01",
+    "to": "2025-09-30"
+  },
+  "calculation": {
+    "excluded": [
+      "fractional_share",
+      "non_market_deeds"
+    ],
+    "low_sample": true,
+    "price_basis": "market"
+  },
+  "max_date": "2025-08-04",
+  "median_price_m2": 1174.09,
+  "min_date": "2019-11-27",
+  "n_market": 10,
+  "total": 14
+}
