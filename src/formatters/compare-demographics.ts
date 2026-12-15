@@ -46,6 +46,11 @@ export function formatCompareResults(res: CompareResponse, range: { dateFrom?: s
     lines.push(`${shown(name).padEnd(25)} | ${median} | ${area} | ${total} | ${dateRange}`);
     const asOf = dataDateLine(d.max_date, { endDateRequested: Boolean(range.dateTo), note: NEWEST_DEED_NOTE });
     if (asOf) dateLines.push(`${shown(name)}: ${asOf}`);
+    // Only where the column would mislead: the median skips some deeds that column spans.
+    const p = d.median_period;
+    if (d.median_price_m2 != null && p?.from && p.to && (p.from !== d.min_date || p.to !== d.max_date)) {
+      dateLines.push(`${shown(name)}: median over ${p.from}–${p.to}`);
+    }
   }
   if (dateLines.length > 0) lines.push("", ...dateLines);
 

@@ -1,6 +1,10 @@
 // Upstream bodies and routes behind the tool-reply cases: deterministic answers, picked by a sentinel
 // value in the request so no state is kept between cases. Costs follow what the real server charges.
 import { SAMPLE_REPORT_ID, fullAreaReport, insufficientAreaReport } from "./area-report-sample.js";
+import { UNIT_DETAIL, UNIT_ID_MOVED, UNIT_MOVED, UNIT_PROFILE, UNIT_STEADY, unitDetail, unitsPage } from "./developer-units-sample.js";
+import {
+  fullPrimaryMarket, lockedPrimaryMarket, noDataPrimaryMarket, quietPrimaryMarket, scatteredPrimaryMarket,
+} from "./primary-market-sample.js";
 
 export interface StubReply { status?: number; body: unknown; cost?: number; headers?: Record<string, string> }
 type Respond = (query: URLSearchParams, body: Record<string, unknown>, match: RegExpExecArray | null) => StubReply;
@@ -23,10 +27,18 @@ export const TIMEOUT_TERYT = "9996";
 export const STALE_TERYT = "9995";
 export const REPEAT_REPORT_ID = "fedcba9876543210fedcba9876543210";
 export const MISSING_INVESTMENT = 999;
+export const MISSING_UNIT = "XKZZD4WFge9zFFBGeB7xaw";
+export const WITHDRAWN_UNIT = "akWD1iPjC5oHkUcqpha1tQ";
+export const LOCKED_INVESTMENT = 998;
+export const DISABLED_INVESTMENT = 997;
+export const TIMEOUT_INVESTMENT = 996;
 export const PENDING_LAT = 49.8;
 export const TIMEOUT_LAT = 49.9;
 export const BUSY_LAT = 50.3;
 export const FAILED_LAT = 50.4;
+export const QUIET_LAT = 50.5;
+export const SCATTERED_LAT = 50.6;
+export const LOCKED_LAT = 50.7;
 
 const STATS = {
   counts: { transactions: 1000000, parcels: 100, buildings: 50000, units: 30000, addresses: 20000 },
@@ -534,8 +546,22 @@ const OFFER_MARKET = {
 const INVESTMENT_ROW = {
   investment_id: 41, name: "Osiedle Zielone", brand: null, companies: [], locality: "Kraków", street: "Złota",
   centroid: [19.94512, 50.06143], distance_m: null, addresses_in_area: 1, addresses_total: 1,
-  first_seen: "2025-03-01", last_seen: "2026-10-30", n_units: 48, units_by_kind: { flat: 48, house: 0, unknown: 0 },
+  first_seen: "2026-04-14", first_seen_source: "price_list", last_seen: "2026-10-30", n_units: 48, units_by_kind: { flat: 48, house: 0, unknown: 0 },
   pm2_median: 15300, pm2_min: 13900, pm2_max: 17250,
+  price_change: {
+    d30: { from_pm2: 14820, to_pm2: 15300, pct: 3.2, from_date: "2026-10-01", to_date: "2026-10-30", n_addresses: 1 },
+    d90: null,
+    unavailable_reason: { d30: null, d90: "younger_than_window" },
+  },
+  unit_mix: {
+    buckets: [
+      { range: "<40", units: 12, median_pm2: 16000, median_price_total: 560000 },
+      { range: "40-60", units: 30, median_pm2: 15100, median_price_total: 760000 },
+      { range: "60-80", units: 6, median_pm2: 14200, median_price_total: 950000 },
+      { range: ">=80", units: 0, median_pm2: null, median_price_total: null },
+    ],
+    area_source: { declared: 40, derived: 8, unknown: 0 },
+  },
 };
 // The second company has a legal form that is never listed by name.
 const SAMPLE_COMPANIES = [
@@ -548,6 +574,7 @@ const INVESTMENTS = {
     n_investments: 3, n_unnamed_investments: 0, n_units: 90, units_by_kind: { flat: 90, house: 0, unknown: 0 },
     pm2_median: 15100, pm2_median_n_addresses: 10, pm2_min: 12000, pm2_max: 19000, price_min: 300000, price_max: 1200000,
     area_mix: { buckets: { "<40": 10, "40-60": 50, "60-80": 30, ">80": 0 }, n_units_with_area: 90 },
+    price_change: { d30: { median_pct: 1.8, n_investments: 2 }, d90: null },
   },
   summary_unavailable_reason: null,
   unnamed_investments: 0,
@@ -586,15 +613,19 @@ function drawnArea(body: Record<string, unknown>) {
   return { country_code: "PL", location_type: "area", area_km2: body.polygon ? 79.5 : 3.14, centroid };
 }
 
+const PRIMARY_DEEDS_NOTE = "transactions are primary-market apartment deeds with a price, including deeds with a small share of common parts, priced as the whole unit";
+
 // Area lookups pick their branch by the latitude of the circle.
 function areaMetric(kind: "spread" | "yield") {
   return (_query: URLSearchParams, body: Record<string, unknown>): StubReply => {
     if (body.latitude === DISABLED_LAT) return refundedError(503, { mode: "spatial-disabled" });
     if (body.latitude === TIMEOUT_LAT) return refundedError(504);
     const none = body.latitude === NO_DATA_LAT;
-    const segment = { market_type: "secondary", property_type: "apartment", area_bucket: body.areaBucket ?? "all" };
+    const market = body.marketType ?? "secondary";
+    const segment = { market_type: market, property_type: "apartment", area_bucket: body.areaBucket ?? "all" };
     const transactions = none ? { ...AREA_TX, median_ppsqm: null, sample_n: 3 } : AREA_TX;
-    const shared = { location: drawnArea(body), segment, quality: none ? AREA_SUPPRESSED : AREA_QUALITY };
+    const quality = market === "primary" ? { ...AREA_QUALITY, notes: [...AREA_QUALITY.notes, PRIMARY_DEEDS_NOTE] } : AREA_QUALITY;
+    const shared = { location: drawnArea(body), segment, quality: none ? AREA_SUPPRESSED : quality };
     const reply = kind === "spread"
       ? {
         ...shared,
@@ -664,6 +695,43 @@ function developerInvestments(query: URLSearchParams): StubReply {
   return { body: { ...INVESTMENTS, query: q, data: more ? [row, second] : [row], pagination: { limit, has_more: more, ...(more ? { next_cursor: NEXT_CURSOR } : {}) } } };
 }
 
+// Units of one investment: 3 sample units, paged by page and limit; a sentinel investment id picks the failure branches.
+function investmentUnits(query: URLSearchParams, _body: Record<string, unknown>, match: RegExpExecArray | null): StubReply {
+  const id = Number(match?.[1]);
+  if (id === DISABLED_INVESTMENT) return refundedError(503, { mode: "developer-investments-disabled" });
+  if (id === TIMEOUT_INVESTMENT) return refundedError(504);
+  if (id === LOCKED_INVESTMENT) return { cost: 0, body: { locked: true, investment: null, as_of: null, units_total: null, data: [], pagination: { page: 1, limit: 50, total: 0, pages: 0 }, note: "n" } };
+  if (id === MISSING_INVESTMENT) return { status: 404, cost: 0, body: { error: "Investment not found", hint: "Pass the investment_id of an investment returned by GET /api/v1/developer-investments." } };
+  const all = [UNIT_MOVED, UNIT_STEADY, UNIT_PROFILE];
+  const page = Number(query.get("page") ?? 1);
+  const limit = Number(query.get("limit") ?? 50);
+  const data = all.slice((page - 1) * limit, page * limit);
+  return { body: unitsPage({ data, units_total: all.length, pagination: { page, limit, total: all.length, pages: Math.ceil(all.length / limit) } }) };
+}
+
+function investmentUnit(_query: URLSearchParams, _body: Record<string, unknown>, match: RegExpExecArray | null): StubReply {
+  const unitId = match?.[2] ?? "";
+  if (unitId === MISSING_UNIT) return { status: 404, cost: 0, body: { error: "Unit not found", hint: "Pass the unit_id from the unit list of the same investment, unchanged." } };
+  if (unitId === WITHDRAWN_UNIT) {
+    const withdrawn = { ...UNIT_DETAIL, status: "withdrawn", withdrawn_since: "2026-11-02", price_history: { ...UNIT_DETAIL.price_history, points: UNIT_DETAIL.price_history.points.slice(0, 2).map((p, i) => (i === 1 ? { ...p, to: "2026-11-02" } : p)) } };
+    return { body: unitDetail({ unit: withdrawn }) };
+  }
+  return { body: unitDetail({ unit: { ...UNIT_DETAIL, unit_id: UNIT_ID_MOVED } }) };
+}
+
+// An empty answer is a normal 200 and is charged; an unavailable route and the time limit are refunded.
+function primaryMarket(query: URLSearchParams): StubReply {
+  if (isLat(query, DISABLED_LAT)) return disabled("area-disabled");
+  if (isLat(query, TIMEOUT_LAT)) return refundedError(504);
+  if (isLat(query, LOCKED_LAT)) return { cost: 0, body: lockedPrimaryMarket() };
+  const answer = isLat(query, NO_DATA_LAT) ? noDataPrimaryMarket()
+    : isLat(query, QUIET_LAT) ? quietPrimaryMarket()
+    : isLat(query, SCATTERED_LAT) ? scatteredPrimaryMarket()
+    : fullPrimaryMarket();
+  const months = Number(query.get("months") ?? 12);
+  return { body: { ...answer, query: { lat: Number(query.get("lat")), lng: Number(query.get("lng")), radius_km: Number(query.get("radiusKm") ?? 2), months } } };
+}
+
 // The first delivery of a report is charged, also when fetched by reportId; the same report again is free.
 function areaReport(_query: URLSearchParams, body: Record<string, unknown>): StubReply {
   const wait = (seconds: number) => ({ "Retry-After": String(seconds) });
@@ -725,10 +793,13 @@ export const TOOL_REPLY_ROUTES: Record<string, StubRoute> = {
   "POST /api/v1/offer-market/spatial": { cost: 5, respond: offerMarket },
   "GET /api/v1/flood-risk": { cost: 1, respond: floodRisk },
   "GET /api/v1/developer-investments": { cost: 10, respond: developerInvestments },
+  "GET /api/v1/transactions/primary-projects": { cost: 5, respond: primaryMarket },
   "POST /api/v1/area-reports": { cost: 0, respond: areaReport },
 };
 
 // Routes with a path parameter.
 export const TOOL_REPLY_PATTERNS: Array<{ pattern: RegExp; route: StubRoute }> = [
   { pattern: /^GET \/api\/v1\/parcels\/([^/]+)\/report$/, route: { cost: 45, respond: report } },
+  { pattern: /^GET \/api\/v1\/developer-investments\/(\d+)\/units$/, route: { cost: 10, respond: investmentUnits } },
+  { pattern: /^GET \/api\/v1\/developer-investments\/(\d+)\/units\/([^/]+)$/, route: { cost: 2, respond: investmentUnit } },
 ];

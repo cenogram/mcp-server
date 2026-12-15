@@ -40,6 +40,38 @@ const REASON_DESC: Record<ValidationReason, string> = {
   invalid: "Token validation failed",
 };
 
+type BadTokenShape = "placeholder" | "quoted" | "double_bearer" | "cngrm_case" | "has_whitespace" | "jwt_like" | "other";
+
+// Node decodes header bytes as latin1, so a UTF-8 ellipsis (U+2026) arrives as \xe2\x80\xa6.
+const PLACEHOLDER_RE = /your_api_key|your-api-key|yourapikey|[<>]|\.\.\.|…|\xe2\x80\xa6/i;
+
+// Closed labels only, so that no token bytes can reach the log or the response. First match wins.
+function classifyBadToken(raw: string): { shape: BadTokenShape; len: number } {
+  const len = raw.length;
+  const lower = raw.toLowerCase();
+  if (PLACEHOLDER_RE.test(raw)) return { shape: "placeholder", len };
+  if (/^["']|["']$/.test(raw)) return { shape: "quoted", len };
+  if (lower.startsWith("bearer ")) return { shape: "double_bearer", len };
+  if (lower.startsWith("cngrm_")) return { shape: "cngrm_case", len };
+  if (/[ \t]/.test(raw)) return { shape: "has_whitespace", len };
+  // The caller passes only tokens that already failed JWT_SHAPE_RE.
+  if (raw.startsWith("eyJ")) return { shape: "jwt_like", len };
+  return { shape: "other", len };
+}
+
+const EXPECTED_TOKEN_DESC = "Expected OAuth JWT or Cenogram API key (cngrm_...).";
+
+// Body only: WWW-Authenticate stays identical for every shape.
+const BAD_TOKEN_DESC: Record<BadTokenShape, string> = {
+  placeholder: "The Authorization header contains a placeholder or angle brackets. Use your full cngrm_... key instead of YOUR_API_KEY, without < >.",
+  quoted: "Remove quotes around the key: Authorization: Bearer cngrm_...",
+  double_bearer: "'Bearer' appears twice. Use: Authorization: Bearer cngrm_...",
+  cngrm_case: "API keys start with lowercase cngrm_. Paste the key exactly as received.",
+  has_whitespace: "The key contains whitespace. Paste it as one string.",
+  jwt_like: EXPECTED_TOKEN_DESC,
+  other: EXPECTED_TOKEN_DESC,
+};
+
 export type DispatchResult =
   | {
       kind: "passthrough";
@@ -50,7 +82,13 @@ export type DispatchResult =
       kind: "401";
       headers: { "Content-Type": string; "WWW-Authenticate": string };
       body: { error: string; error_description: string };
-      log: { evt: "auth.rejected"; reason: "missing" | "invalid_format" | "oversized_header" | ValidationReason; kid: string | null };
+      log: {
+        evt: "auth.rejected";
+        reason: "missing" | "invalid_format" | "oversized_header" | ValidationReason;
+        kid: string | null;
+        shape?: BadTokenShape;
+        len?: number;
+      };
     }
   | {
       kind: "403";
@@ -156,15 +194,16 @@ export async function dispatchAuth(
 
   // OAuth JWT shape check - reject anything that doesn't look like a JWT before crypto ops
   if (!JWT_SHAPE_RE.test(rawToken)) {
+    const { shape, len } = classifyBadToken(rawToken);
     return {
       kind: "401",
       ...build401({
         errorParam: "invalid_token",
         description: "Token format not recognized",
         bodyError: "invalid_token",
-        bodyDesc: `Expected OAuth JWT or Cenogram API key (cngrm_...). ${API_KEY_HINT}`,
+        bodyDesc: `${BAD_TOKEN_DESC[shape]} ${API_KEY_HINT}`,
       }),
-      log: { evt: "auth.rejected", reason: "invalid_format", kid: null },
+      log: { evt: "auth.rejected", reason: "invalid_format", kid: null, shape, len },
     };
   }
 

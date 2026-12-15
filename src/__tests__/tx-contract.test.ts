@@ -21,10 +21,14 @@ vi.mock("undici", async (importOriginal) => ({ ...(await importOriginal<typeof i
 
 const FIXTURE_DIR = join(dirname(fileURLToPath(import.meta.url)), "fixtures", "tx-contract");
 const FIXTURE_FILES = [
+  "transactions-list-key-address-miss.json",
   "transactions-list-key-address.json",
+  "transactions-list-key-empty.json",
+  "transactions-list-key-undated.json",
   "transactions-list-key.json",
   "transactions-spatial-key.json",
   "transactions-summary-by-year.json",
+  "transactions-summary-empty.json",
   "transactions-summary-plain.json",
   "transactions-summary-window.json",
 ];
@@ -88,7 +92,7 @@ function expectRowsShown(rows: Row[], text: string): void {
 }
 
 describe("captured answers", () => {
-  it("the fixture directory holds exactly the six captured files", () => {
+  it("the fixture directory holds exactly the captured files", () => {
     expect(readdirSync(FIXTURE_DIR).sort()).toEqual(FIXTURE_FILES);
   });
 
@@ -98,12 +102,17 @@ describe("captured answers", () => {
     expect(checkSpec(SPATIAL_RESPONSE_SPEC, body)).toEqual([]);
   });
 
-  it.each(["list-key", "list-key-address"])("%s: matches the list spec", (name) => {
+  it.each(["list-key", "list-key-address", "list-key-undated"])("%s: matches the list spec", (name) => {
     expect(listRows(name).length).toBeGreaterThan(0);
     expect(checkSpec(TRANSACTIONS_RESPONSE_SPEC, load(name))).toEqual([]);
   });
 
-  it.each(["summary-plain", "summary-window"])("%s: matches the summary spec", (name) => {
+  it.each(["list-key-empty", "list-key-address-miss"])("%s: an empty page with hints matches the list spec", (name) => {
+    expect(listRows(name)).toEqual([]);
+    expect(checkSpec(TRANSACTIONS_RESPONSE_SPEC, load(name))).toEqual([]);
+  });
+
+  it.each(["summary-plain", "summary-window", "summary-empty"])("%s: matches the summary spec", (name) => {
     expect(checkSpec(TRANSACTIONS_SUMMARY_SPEC, load(name))).toEqual([]);
   });
 

@@ -1,5 +1,5 @@
 {
-  "templateVersion": "2.2",
+  "templateVersion": "2.3",
   "case": "synthetic_not_loaded",
   "description": "A transaction whose deed data is not loaded: Uwagi opens with the not loaded entry, the property and object columns are empty and no Nieruchomości or Obiekty rows exist. A loaded transaction sits next to it; its locality comes from the search row because its objects have none. Not loaded rows with a search row show its type, address, voivodeship and county: a primary-market row without VAT (VAT entry in Uwagi), a flat priced under 5 000 zł (price entry) and a village plot at the same price (no entry, land alone).",
   "input": [

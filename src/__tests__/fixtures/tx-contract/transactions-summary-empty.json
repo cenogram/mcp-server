@@ -1,0 +1,23 @@
+{
+  "avg_area": null,
+  "calculation": {
+    "excluded": [
+      "fractional_share",
+      "non_market_deeds"
+    ],
+    "low_sample": true,
+    "price_basis": "market"
+  },
+  "max_date": null,
+  "median_period": {
+    "from": null,
+    "to": null
+  },
+  "median_price_m2": null,
+  "min_date": null,
+  "n_market": 0,
+  "suggestions": [
+    "Ursynów"
+  ],
+  "total": 0
+}

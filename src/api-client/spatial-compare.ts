@@ -64,6 +64,8 @@ export interface SpatialFeatureProperties {
   // Absent (not null) when not available to this caller.
   parcel_id?: string | null;
   parcel_number?: string | null;
+  // See Transaction.parcel_source.
+  parcel_source?: string | null;
   unit_function?: number | null;
   // See Transaction — main parcel vs union over all parcels (the filter matches the union).
   mpzp_designation?: string | null;
@@ -170,6 +172,8 @@ export interface CompareEntry {
   // Market deeds behind median_price_m2. Both optional: an older API may not send them.
   n_market?: number;
   calculation?: MarketCalculation;
+  // First and last deed date behind median_price_m2. Optional: an older API does not send it.
+  median_period?: { from: string | null; to: string | null };
   suggestions?: string[];
   demographics?: Record<string, CompareDemographicsIndicator>;
 }

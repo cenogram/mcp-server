@@ -177,6 +177,68 @@ describe("dispatchAuth", () => {
     expect(r.body.error).toBe("invalid_token");
   });
 
+  // ── Rejected token shapes ───────────────────────────────────────
+
+  async function dispatchToken(token: string) {
+    setupEnv();
+    const { dispatchAuth } = await import("../auth-dispatch.js");
+    return dispatchAuth(`Bearer ${token}`);
+  }
+
+  const EXPECTED_DESC = "Expected OAuth JWT or Cenogram API key (cngrm_...)";
+
+  it.each([
+    ["placeholder", "ZQX9MARK_YOUR_API_KEY", "contains a placeholder"],
+    ["placeholder", "ZQX9MARK-your-api-key", "contains a placeholder"],
+    ["placeholder", "ZQX9MARKyourApiKey", "contains a placeholder"],
+    ["placeholder", "<ZQX9MARK>", "contains a placeholder"],
+    ["placeholder", "ZQX9MARK...", "contains a placeholder"],
+    ["placeholder", "ZQX9MARK…", "contains a placeholder"],
+    // A UTF-8 ellipsis as Node's HTTP parser hands it over (latin1).
+    ["placeholder", "ZQX9MARK\xe2\x80\xa6", "contains a placeholder"],
+    ["quoted", '"cngrm_ZQX9MARK"', "Remove quotes around the key"],
+    ["quoted", "'cngrm_ZQX9MARK'", "Remove quotes around the key"],
+    ["quoted", 'ZQX9MARK"', "Remove quotes around the key"],
+    ["double_bearer", "Bearer cngrm_ZQX9MARK", "'Bearer' appears twice"],
+    ["double_bearer", "BEARER cngrm_ZQX9MARK", "'Bearer' appears twice"],
+    ["cngrm_case", "CNGRM_ZQX9MARK", "start with lowercase cngrm_"],
+    ["cngrm_case", "Cngrm_ZQX9MARK", "start with lowercase cngrm_"],
+    ["has_whitespace", "ZQX9MARK abc", "contains whitespace"],
+    ["has_whitespace", "ZQX9MARK\tabc", "contains whitespace"],
+    ["jwt_like", "eyJZQX9MARK.abc", EXPECTED_DESC],
+    ["other", "ZQX9MARK", EXPECTED_DESC],
+  ])("classifies %s token %j without echoing it", async (shape, token, fragment) => {
+    const r = await dispatchToken(token);
+    expect(r.kind).toBe("401");
+    if (r.kind !== "401") return;
+    expect(r.log).toStrictEqual({ evt: "auth.rejected", reason: "invalid_format", kid: null, shape, len: token.length });
+    expect(r.body.error).toBe("invalid_token");
+    expect(r.body.error_description).toContain(fragment);
+    expect(r.body.error_description).toContain("https://cenogram.pl/mcp?src=mcp401");
+    expect(r.body.error_description).toMatch(/^[\x20-\x7E]*$/);
+    expect(r.headers["WWW-Authenticate"]).toBe(
+      `Bearer realm="cenogram", error="invalid_token", error_description="Token format not recognized", ${RESOURCE_METADATA_VAL}`,
+    );
+    expect(JSON.stringify(r)).not.toContain("ZQX9MARK");
+  });
+
+  it.each([
+    ['"YOUR_API_KEY"', "placeholder"],
+    ["Bearer YOUR_API_KEY", "placeholder"],
+    ['"Bearer abc"', "quoted"],
+    ["Bearer CNGRM_abc", "double_bearer"],
+    ["CNGRM_abc def", "cngrm_case"],
+    ["eyJabc def", "has_whitespace"],
+  ])("picks the first matching rule for %j: %s", async (token, shape) => {
+    const r = await dispatchToken(token);
+    expect(r.log).toMatchObject({ reason: "invalid_format", shape });
+  });
+
+  it.each(["cngrm_abc", "cngrm_...", 'cngrm_abc"'])("still passes %j through as an API key", async (token) => {
+    const r = await dispatchToken(token);
+    expect(r).toMatchObject({ kind: "passthrough", apiKey: token });
+  });
+
   // ── Oversized header ────────────────────────────────────────────
 
   it("returns 401 invalid_token for oversized Authorization header (>8192 B)", async () => {

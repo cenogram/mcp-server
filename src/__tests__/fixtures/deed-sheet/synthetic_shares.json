@@ -1,5 +1,5 @@
 {
-  "templateVersion": "2.2",
+  "templateVersion": "2.3",
   "case": "synthetic_shares",
   "description": "Sums by share: a flat 1/1 with a share in a garage hall (both unit sums above 0, their total is the unit total) whose parcel is shared with different shares (parcel sums empty); one object under two properties with the same share (counted once); a list in the share field; a component without an area; an area unit outside ha and m2; a ha parcel next to an m2 one (summed in m2); a land area written in ha and read as m² (noted in Uwagi).",
   "input": [

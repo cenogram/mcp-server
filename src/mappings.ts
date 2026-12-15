@@ -242,6 +242,10 @@ export const MPZP_DESIGNATIONS: readonly string[] = Object.keys(MPZP_DESIGNATION
 
 export const PLAN_DESIGNATION_SOURCE_NOTE = "as recorded in RCN deed data, not from the planning register";
 
+/** Tags for a row whose parcel link is not in the deed (parcel is inferred). */
+export const PARCEL_INFERRED_NOTE = "parcel inferred, not from the deed; verify";
+export const PARCEL_OTHER_DEED_NOTE = "from another deed on this parcel; verify";
+
 /** Maps ";"-joined designation tokens to labels: first-seen order, duplicates dropped, unknown tokens kept raw. */
 export function formatDesignationTokens(raw: string | string[]): string {
   const tokens = (Array.isArray(raw) ? raw : [raw]).flatMap((r) => r.split(";"));

@@ -20,7 +20,7 @@ const ALL_TOOLS = [
   "compare_locations", "estimate_land_value", "estimate_value", "get_area_report", "get_demographics",
   "get_flood_risk", "get_infrastructure_signals", "get_market_overview", "get_offer_market",
   "get_parcel_land_class", "get_parcel_mpzp", "get_parcel_report", "get_permits_in_area",
-  "get_price_distribution", "get_price_spread", "get_price_statistics", "get_rental_yield",
+  "get_price_distribution", "get_price_spread", "get_price_statistics", "get_primary_market_in_area", "get_rental_yield",
   "get_transaction_layer", "list_coverage", "list_developer_investments", "list_flood_risk_locations",
   "list_locations", "list_parcels_in_area", "list_price_spread_locations", "list_rental_yield_locations",
   "resolve_parcel", "search_by_area", "search_by_polygon", "search_parcels", "search_transactions",
@@ -29,7 +29,7 @@ const ALL_TOOLS = [
 // Registered only inside the flag gate. get_permits_in_area and get_transaction_layer register after
 // that block, so they are default tools; a text scan from the gate to end of file wrongly counts them.
 const EXPERIMENTAL_TOOLS = [
-  "get_area_report", "get_flood_risk", "get_offer_market", "get_price_spread", "get_rental_yield",
+  "get_area_report", "get_flood_risk", "get_offer_market", "get_price_spread", "get_primary_market_in_area", "get_rental_yield",
   "list_coverage", "list_developer_investments", "list_flood_risk_locations",
   "list_price_spread_locations", "list_rental_yield_locations",
 ];

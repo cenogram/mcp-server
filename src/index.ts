@@ -64,10 +64,9 @@ export function serverInstructions(): string {
     // Only documented when those tools are actually registered.
     ...(experimentalToolsEnabled()
       ? [
-          "- Rental yield: (beta) get_rental_yield(location|teryt) - gross yield, asking rent vs RCN prices; counties and Warszawa districts, per list_coverage(metric).",
-          "- Price spread: (beta) get_price_spread(location|teryt) - asking-vs-transaction spread %; same coverage.",
-          "- Area (beta): polygon [lng,lat] or latitude+longitude+radiusKm; get_price_spread/get_rental_yield/get_offer_market ≤10 km², get_area_report ≤50 km².",
-          "- Flood exposure: (beta) get_flood_risk(location|teryt) - share of a county's transactions in a mapped flood zone; no zone is never 'safe'.",
+          "- (beta) Asking vs deeds: get_rental_yield, get_price_spread(location|teryt); counties and Warszawa districts, per list_coverage(metric).",
+          "- (beta) Area: polygon [lng,lat] or latitude+longitude+radiusKm; spread/yield/get_offer_market ≤10 km², get_area_report ≤50 km².",
+          "- (beta) Flood exposure: get_flood_risk(location|teryt) - share of a county's deeds in a mapped flood zone; no zone is never 'safe'.",
         ]
       : []),
     "- Compare 2-5 districts: compare_locations (needs a filter e.g. propertyType; includeDemographics=true adds GUS BDL). Local stats: get_demographics(location|teryt).",

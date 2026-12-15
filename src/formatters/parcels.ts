@@ -3,7 +3,7 @@ import type {
   ParcelFeature, ParcelFeatureCollection, CorpusCoverage,
 } from "../api-client.js";
 import { ECHO_MAX_CHARS, sanitizeInput } from "../sanitize-input.js";
-import { formatArea, oneLine, buildingOnly, suggestionText, finiteOrNull } from "./shared.js";
+import { formatArea, oneLine, suggestionText, finiteOrNull } from "./shared.js";
 
 // ── Parcel search formatting ───────────────────────────────────────
 
@@ -159,7 +159,7 @@ export function formatParcelList(res: ParcelListResponse, scope: string, credits
     const rawStreets: unknown = res.suggestions?.streets;
     const streets = (Array.isArray(rawStreets) ? rawStreets : []).map(suggestionText).filter((s) => s.trim() !== "");
     const rawNumbers: unknown = res.suggestions?.building_numbers;
-    const numbers = buildingOnly((Array.isArray(rawNumbers) ? rawNumbers : []).map(suggestionText));
+    const numbers = (Array.isArray(rawNumbers) ? rawNumbers : []).map(suggestionText).filter((n) => n.trim() !== "");
     if (streets.length > 0) {
       lines.push("Close street names on record here — matching is case- and accent-insensitive but does not inflect, so retry with one of these, each a ready next call:");
       for (const s of streets) lines.push(`  - street=${JSON.stringify(s)}`);

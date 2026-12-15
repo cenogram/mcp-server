@@ -85,6 +85,10 @@
     "price_basis": "market"
   },
   "max_date": "2025-08-04",
+  "median_period": {
+    "from": "2024-05-20",
+    "to": "2025-07-29"
+  },
   "median_price_m2": 1174.09,
   "min_date": "2019-11-27",
   "n_market": 10,

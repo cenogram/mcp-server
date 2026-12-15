@@ -230,11 +230,11 @@ export function formatPriceSpread(r: PriceSpreadResponse): string {
 // ── Spread / yield for a drawn area ───────────────────────────────
 
 // Echoes what an area lookup assumed (area, segment, windows, threshold), so the answer reads on its own.
-function areaHeader(loc: SpatialAreaLocation, bucket: string): string[] {
+function areaHeader(loc: SpatialAreaLocation, bucket: string, market = "secondary"): string[] {
   const band = bucket && bucket !== "all" ? `, ${bucket} m²` : "";
   return [
     `Area: ${loc.area_km2} km² around ${loc.centroid.latitude}, ${loc.centroid.longitude}`,
-    `Segment: secondary-market apartments${band}`,
+    `Segment: ${market === "primary" ? "primary" : "secondary"}-market apartments${band}`,
   ];
 }
 
@@ -268,7 +268,7 @@ export function formatPriceSpreadArea(r: PriceSpreadSpatialResponse): string {
   const askN = offers.sample_n != null ? `${formatNumber(offers.sample_n)} sale offers` : "no offer data";
   const lines = [
     "Asking-vs-transaction price spread — drawn area",
-    ...areaHeader(r.location, r.segment.area_bucket),
+    ...areaHeader(r.location, r.segment.area_bucket, r.segment.market_type),
     "",
     spread != null
       ? `Spread: ${spread > 0 ? "+" : ""}${spread}% (asking ${spread >= 0 ? "above" : "below"} transaction)`

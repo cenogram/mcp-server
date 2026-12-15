@@ -1,5 +1,5 @@
 {
-  "templateVersion": "2.2",
+  "templateVersion": "2.3",
   "case": "county_multi_property",
   "description": "Invented deeds: four and five properties in one deed, a flat 1/1 plus a tiny share in a hall unit, VAT as a rate (0.23, 23.00) and as an amount, property price 0, a share with a large denominator.",
   "input": [

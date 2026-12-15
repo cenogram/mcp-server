@@ -1,5 +1,5 @@
 {
-  "templateVersion": "2.2",
+  "templateVersion": "2.3",
   "case": "city_vat_rates",
   "description": "Invented deeds: the deed's VAT written as a rate (8, 23), a tiny VAT amount, an empty share, prices without decimals.",
   "input": [

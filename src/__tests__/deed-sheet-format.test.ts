@@ -741,7 +741,10 @@ describe("price per square metre", () => {
     expect(perM2(priced(180000, [share(1, 400), share(2, 300)]))).toBe("257.14");
     expect(perM2(priced(180000, [share(1, 400), share(2, null)]))).toBe("");
     expect(perM2(priced(180000, [share(1, 400), share(2, 300, { ownership_share: null })]))).toBe("");
-    expect(perM2(priced(180000, [share(1, 400, { ownership_share: "1/1" }), share(2, 300)]))).toBe("257.14");
+    // A whole plot beside a share is priced alone; 2 x 100000 stated against 180000 is no split, so the deed price.
+    expect(perM2(priced(180000, [share(1, 400, { ownership_share: "1/1" }), share(2, 300)]))).toBe("450.00");
+    expect(perM2(priced(180000, [share(1, 400, { ownership_share: "1/1", property_price: 120000 }), share(2, 300, { property_price: 60000 })]))).toBe("300.00");
+    expect(perM2(priced(180000, [share(1, 400, { ownership_share: "1/1" }), share(2, 300, { ownership_share: "1/1" }), share(3, 200)]))).toBe("");
     expect(perM2(priced(100000, [land([parcelOf(1, 200)]), property(2, [parcelOf(2, 300)], { property_type: 1 })]))).toBe("200.00");
     expect(perM2(priced(100000, [land([parcelOf(1, 200)]), property(2, [parcelOf(2, 300)], { property_type: 2 })]))).toBe("");
   });

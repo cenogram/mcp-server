@@ -35,6 +35,8 @@ export const TRANSACTION_SPEC = {
   area_basis: { kinds: { string: true, null: true }, values: { unit: true, building: true, oversized: true }, optional: true },
   parcel_id: { kinds: { string: true, null: true } },
   parcel_number: { kinds: { string: true, null: true } },
+  // Open enum like price_m2_amount_basis: an unknown source must not fail the contract.
+  parcel_source: { kinds: { string: true, null: true }, optional: true },
   mpzp_designation: { kinds: { string: true, null: true }, optional: true },
   mpzp_designations: { kinds: { array: true, null: true }, items: { kinds: { string: true } }, optional: true },
   county_name: { kinds: { string: true, null: true } },
@@ -124,6 +126,7 @@ export const SPATIAL_FEATURE_PROPERTIES_SPEC = {
   parcel_area: { kinds: { number: true, string: true, null: true } },
   parcel_id: { kinds: { string: true, null: true }, optional: true },
   parcel_number: { kinds: { string: true, null: true }, optional: true },
+  parcel_source: { kinds: { string: true, null: true }, optional: true },
   unit_function: { kinds: { number: true, null: true }, optional: true },
   mpzp_designation: { kinds: { string: true, null: true }, optional: true },
   mpzp_designations: { kinds: { array: true, null: true }, items: { kinds: { string: true } }, optional: true },
@@ -187,6 +190,11 @@ export const TRANSACTIONS_SUMMARY_SPEC = {
   total: { kinds: { number: true } },
   n_market: { kinds: { number: true }, optional: true },
   calculation: MARKET_CALCULATION,
+  median_period: {
+    kinds: { object: true },
+    object: { from: { kinds: { string: true, null: true } }, to: { kinds: { string: true, null: true } } },
+    optional: true,
+  },
   median_price_m2_window: { kinds: { number: true, string: true, null: true }, optional: true },
   median_window: {
     kinds: { object: true },

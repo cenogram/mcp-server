@@ -1,5 +1,5 @@
 {
-  "templateVersion": "2.2",
+  "templateVersion": "2.3",
   "case": "county_ha_area",
   "description": "Invented deeds: parcels in m2 next to a property area declared in ha but equal to the parcels' m2: handled, the template takes it as m2 and says so in Uwagi, an empty share, an implausible act year kept as text.",
   "input": [

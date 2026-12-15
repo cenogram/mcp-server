@@ -387,6 +387,33 @@ describe("api-client", () => {
     expect(Object.fromEntries(url.searchParams)).toEqual({ lat: "50.06", lng: "19.94", radiusKm: "3" });
   });
 
+  it("getDeveloperInvestmentUnits hits the unit list of one investment with only the paging that was given", async () => {
+    mockFetch.mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ locked: false, data: [] }) });
+    mockFetch.mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ locked: false, data: [] }) });
+
+    const { getDeveloperInvestmentUnits } = await import("../api-client.js");
+    await getDeveloperInvestmentUnits({ investmentId: 41, page: 2, limit: 100 });
+    await getDeveloperInvestmentUnits({ investmentId: 41 });
+
+    const paged = new URL(mockFetch.mock.calls[0]![0] as string);
+    expect(paged.pathname).toBe("/api/v1/developer-investments/41/units");
+    expect(Object.fromEntries(paged.searchParams)).toEqual({ page: "2", limit: "100" });
+    const bare = new URL(mockFetch.mock.calls[1]![0] as string);
+    expect(bare.pathname).toBe("/api/v1/developer-investments/41/units");
+    expect(bare.search).toBe("");
+  });
+
+  it("getDeveloperInvestmentUnit puts the unit id in the path, encoded, and sends no query", async () => {
+    mockFetch.mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ locked: false, unit: null }) });
+
+    const { getDeveloperInvestmentUnit } = await import("../api-client.js");
+    await getDeveloperInvestmentUnit({ investmentId: 41, unitId: "WyJkcy0x/../x?y=1" });
+
+    const url = new URL(mockFetch.mock.calls[0]![0] as string);
+    expect(url.pathname).toBe("/api/v1/developer-investments/41/units/WyJkcy0x%2F..%2Fx%3Fy%3D1");
+    expect(url.search).toBe("");
+  });
+
   it("getTransactionPlanning hits the per-transaction planning endpoint and passes the three-state body through", async () => {
     const body = {
       data: [{

@@ -66,8 +66,14 @@ export type {
   SubsurfaceBreakdownResponse, SubsurfaceBreakdownRow, SubsurfaceGroundwaterBody, SubsurfaceMiningTerrain,
   SurroundingsResponse, SurroundingsRow, TransitBreakdownResponse, TransitBreakdownRow,
 } from "./api-client/tx-layers.js";
-export { getDeveloperInvestments, getPermitsInArea } from "./api-client/permits-investments.js";
+export {
+  getDeveloperInvestments, getDeveloperInvestmentUnit, getDeveloperInvestmentUnits, getPermitsInArea, getPrimaryMarketInArea,
+} from "./api-client/permits-investments.js";
 export type {
   DeveloperInvestmentRow, DeveloperInvestmentsResponse, DeveloperInvestmentsSummary, DeveloperKindCounts,
-  PermitsAreaCategoryCount, PermitsAreaRecord, PermitsAreaResponse,
+  DeveloperPriceChange, DeveloperPriceChangeReason, DeveloperPriceChangeWindow, DeveloperUnitMix,
+  DeveloperUnitAreaSource, DeveloperUnitDetail, DeveloperUnitExclusion, DeveloperUnitPricePoint, DeveloperUnitPriceSummary,
+  DeveloperUnitResponse, DeveloperUnitRow, DeveloperUnitsInvestment, DeveloperUnitsResponse,
+  PermitsAreaCategoryCount, PermitsAreaRecord, PermitsAreaResponse, PrimaryMarketAreaResponse, PrimaryMarketBand,
+  PrimaryMarketProject,
 } from "./api-client/permits-investments.js";

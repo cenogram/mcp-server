@@ -1,5 +1,5 @@
 {
-  "templateVersion": "2.2",
+  "templateVersion": "2.3",
   "case": "county_share_lists",
   "description": "Invented deeds: shares written as a list in one field, a flat 1/1 with a hall share on a shared parcel and building, one object under two properties with equal shares, an absurd act date kept as text, two deeds with one date and signature.",
   "input": [

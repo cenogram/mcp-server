@@ -5,7 +5,7 @@ import { ECHO_MAX_CHARS, sanitizeInput } from "../sanitize-input.js";
 import { stripDiacritics } from "../mappings.js";
 import {
   BUILDING_BREAKDOWN_TIP, formatPLN, formatArea, formatNumber, commonRowFields, commonRowsHeader,
-  formatTransactionCore, type ResultFormat, COMPACT_LEGEND, formatTransactionCompact, buildingOnly,
+  formatTransactionCore, type ResultFormat, COMPACT_LEGEND, formatTransactionCompact,
   suggestionText, type PagingInfo, formatPagingLines, formatPastLastPage,
   dataDateLine, sampleParts, sampleSuffix, NEWEST_DEED_NOTE,
 } from "./shared.js";
@@ -106,10 +106,10 @@ function undatedNote(undated: TransactionsResponse["undated_excluded"]): string 
 }
 
 // Empty street+buildingNumber page: numbers on the street that do have transactions, as ready next calls
-// (copied verbatim, the API matches them as stored). Empty string for an older API or no suggestions.
+// (copied verbatim, the API matches what it suggests). Empty string for an older API or no suggestions.
 function formatAddressSuggestions(res: TransactionsResponse): string {
   const raw: unknown = res.address_suggestions?.building_numbers;
-  const numbers = buildingOnly((Array.isArray(raw) ? raw : []).map(suggestionText));
+  const numbers = (Array.isArray(raw) ? raw : []).map(suggestionText).filter((n) => n.trim() !== "");
   if (numbers.length === 0) return "";
   const lines = [
     "That building number matches no transaction on this street in this scope. These numbers on the street do have transactions here - retry with one of them, each a ready next call:",
@@ -120,6 +120,10 @@ function formatAddressSuggestions(res: TransactionsResponse): string {
   return lines.join("\n");
 }
 
+// The parcelId filter sees one parcel per deed, so an empty answer must not read as "never sold".
+export const PARCEL_ID_EMPTY_NOTE =
+  "\n\nparcelId matches only the deed's main parcel; a sale recorded under another parcel of the same deed is not found this way. An empty answer does not show that no sale took place.";
+
 function emptyTransactionsMessage(rawSuggestions: string[] | undefined, location?: string): string {
   const asked = typeof location === "string" ? sanitizeInput(location, ECHO_MAX_CHARS) : "";
   const suggestions = (rawSuggestions ?? []).map(suggestionText).filter((s) => s !== "");
@@ -128,6 +132,13 @@ function emptyTransactionsMessage(rawSuggestions: string[] | undefined, location
     return `No location named ${JSON.stringify(asked)}. Did you mean: ${suggestions.join(", ")}? Or call list_locations(search=${JSON.stringify(asked)}) for TERYT codes.`;
   }
   return "No transactions found matching the criteria.";
+}
+
+// The median skips some deeds, so min/max_date stand in only for an older API without median_period.
+function medianRange(summary: TransactionsSummary): string | null {
+  const p = summary.median_period;
+  if (p) return p.from && p.to ? `${p.from}–${p.to}` : null;
+  return summary.min_date && summary.max_date ? `${summary.min_date}–${summary.max_date}` : null;
 }
 
 // summaryOnly reply: aggregates from /summary, no rows. The median is the window one (always requested
@@ -155,6 +166,8 @@ export function formatTransactionSummaryOnly(
     const missingN = dateFrom ? "n not reported for ranges over 10 years" : dateTo ? "n not reported for this date range" : "n not reported";
     const parts = sampleParts(summary.n_market, summary.calculation?.low_sample);
     if (summary.n_market == null) parts.unshift(missingN);
+    const range = medianRange(summary);
+    if (range) parts.push(range);
     lines.push(`Median price/m\u00B2: ${formatPLN(summary.median_price_m2)} (${parts.join(", ")})`);
   } else {
     lines.push(`Median price/m\u00B2: no median - fewer than 5 sales${sampleSuffix(summary.n_market, summary.calculation?.low_sample)}`);
@@ -247,22 +260,25 @@ export function formatTransactionList(
     // Each median carries its own sample size and flag.
     const allTimeSample = sampleSuffix(summary.n_market, summary.calculation?.low_sample);
     // Trailing-window median (when requested) leads with the window + all-time side by side; when the
-    // window has too few rows (median_price_m2_window null) only the all-time figure with its dates.
+    // window has too few rows (median_price_m2_window null) only the all-time figure.
     if (summary.median_window) {
       const allTime = (summary.median_price_m2 != null ? formatPLN(summary.median_price_m2) : "N/A") + allTimeSample;
-      const allRange = summary.min_date && summary.max_date ? `${summary.min_date}\u2013${summary.max_date}` : "unknown range";
+      const range = medianRange(summary);
+      const allLabel = range ? `all-time (${range})` : "all-time";
       const w = summary.median_window;
       // months echoes the requested window length (fallback 24 for an older API that omits it).
       const months = w.months ?? 24;
       const windowVal = summary.median_price_m2_window != null ? Number(summary.median_price_m2_window) : null;
       if (windowVal != null && Number.isFinite(windowVal)) {
         const scope = [`last ${months} months`, `${w.from}\u2013${w.to}`, ...sampleParts(w.n, w.low_sample)].join(", ");
-        parts.push(`Median price/m\u00B2 (${scope}): ${formatPLN(windowVal)} | all-time (${allRange}): ${allTime}`);
+        parts.push(`Median price/m\u00B2 (${scope}): ${formatPLN(windowVal)} | ${allLabel}: ${allTime}`);
       } else {
-        parts.push(`Median price/m\u00B2 all-time (${allRange}): ${allTime} [no window median \u2014 fewer than 5 sales in the last ${months} months${sampleSuffix(w.n, w.low_sample)}]`);
+        parts.push(`Median price/m\u00B2 ${allLabel}: ${allTime} [no window median \u2014 fewer than 5 sales in the last ${months} months${sampleSuffix(w.n, w.low_sample)}]`);
       }
     } else if (summary.median_price_m2 != null) {
-      parts.push(`Median price/m\u00B2: ${formatPLN(summary.median_price_m2)}${allTimeSample}`);
+      const range = medianRange(summary);
+      const sample = [...sampleParts(summary.n_market, summary.calculation?.low_sample), ...(range ? [range] : [])];
+      parts.push(`Median price/m\u00B2: ${formatPLN(summary.median_price_m2)}${sample.length > 0 ? ` (${sample.join(", ")})` : ""}`);
     } else if (summary.n_market != null || summary.calculation?.low_sample) {
       parts.push(`Median price/m\u00B2: no median - fewer than 5 sales${allTimeSample}`);
     }

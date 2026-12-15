@@ -16,18 +16,29 @@ import { NON_READ_ONLY_TOOLS } from "./read-only-exceptions.js";
 // The price/m² sentences of search_transactions added 168 chars (all budgets raised by that growth plus ~10%).
 // The third exclusion class (deeds priced with other property) added 190 flag off / 341 flag on, spent in the totals below.
 // The marketType 'unknown' value and its longer descriptions added 491 chars (+540 on every budget).
-const BUDGET_FLAG_OFF = 53_075;
-const BUDGET_FLAG_ON = 67_567;
+// get_primary_market_in_area adds 2_529 chars to the flag-on listing (the instructions are unchanged): both flag-on budgets grow by that.
+// The unit list and unit price history params of list_developer_investments add 750 chars to the flag-on listing: both flag-on budgets grow by that.
+// The get_price_spread marketType sentence now names primary for an area (+16 chars flag on): both flag-on budgets grow by that.
+// list_developer_investments now names the 30/90-day change, the unit mix by floor area and the first price list (+78 chars flag on): both flag-on budgets grow by that.
+// The search_transactions inline-note sentence names an inferred parcel_id (+43 chars measured): every budget grows by that.
+// Net growth of this change over the previous release: +844 chars flag on (1.3%), 0 flag off.
+const BUDGET_FLAG_OFF = 53_118;
+const BUDGET_FLAG_ON = 70_983;
 // tools/list alone (without instructions); the flag-on variant lists the experimental tools too.
 // Flag-off budget raised 48_100 -> 48_250 for the per-county floor numbering note (+131 chars measured).
 // Raised 48_250 -> 48_450 for the notes column of the spreadsheet recipe (+246 chars measured in the description).
 // Raised 48_450 -> 48_710 and the flag-on 61_900 -> 62_301 for the speed and median-scope sentences (+260 / +401 measured).
 // Raised 49_047 -> 49_587 and 62_790 -> 63_330 for the marketType 'unknown' descriptions (+491 measured, both).
-const TOOLS_BUDGET_FLAG_OFF = 49_587;
-const TOOLS_BUDGET_FLAG_ON = 63_330;
+// Flag-on raised 63_330 -> 65_859 for get_primary_market_in_area (+2_529 measured).
+// Flag-on raised 65_859 -> 66_609 for the units, unitId and page params of list_developer_investments (+750 measured).
+// Flag-on raised 66_609 -> 66_625 for the get_price_spread marketType area sentence (+16 measured).
+// Flag-on raised 66_625 -> 66_703 for the list_developer_investments summary and row wording (+78 measured).
+// Flag-off raised 49_587 -> 49_630 and flag-on 66_703 -> 66_746 for the inferred parcel_id sentence (+43 measured).
+const TOOLS_BUDGET_FLAG_OFF = 49_630;
+const TOOLS_BUDGET_FLAG_ON = 66_746;
 // Claude Code cuts `instructions` at this length, so anything past it never reaches the agent.
 const INSTRUCTIONS_LIMIT = 4096;
-// 4_060 chars / 4_090 bytes with the flag, spreadsheet line included: a new line has to free its room first.
+// Measured 3_904 chars / 3_934 bytes with the flag, spreadsheet line included: a new line has to fit under the cap.
 const INSTRUCTIONS_MAX_CHARS = 4060;
 // Bytes too, so the text survives a client that counts the limit in UTF-8 (arrows, Polish letters cost extra).
 const INSTRUCTIONS_MAX_BYTES = 4096;
@@ -122,9 +133,9 @@ describe("tools/list size budget", () => {
     else process.env.CENOGRAM_EXPERIMENTAL_TOOLS = prevFlag;
   });
 
-  it("lists 15 tools with the optional tools off and 22 with them on", () => {
+  it("lists 15 tools with the optional tools off and 23 with them on", () => {
     expect(flagOff.tools).toHaveLength(15);
-    expect(flagOn.tools).toHaveLength(22);
+    expect(flagOn.tools).toHaveLength(23);
   });
 
   it("stays within the budget with the optional tools off", () => {
@@ -278,12 +289,12 @@ describe("tools/list golden", () => {
     });
   });
 
-  it("freezes 15, 22 and 8 tools", () => {
+  it("freezes 15, 23 and 8 tools", () => {
     guard(() => {
       // A new tool must not block the update run: the counts are fixed in the same commit.
       if (UPDATE) return;
       expect(actual.flagOff.tools).toHaveLength(15);
-      expect(actual.flagOn.tools).toHaveLength(22);
+      expect(actual.flagOn.tools).toHaveLength(23);
       expect(actual.hidden.tools).toHaveLength(8);
     });
   });

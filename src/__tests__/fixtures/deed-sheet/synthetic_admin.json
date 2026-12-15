@@ -1,5 +1,5 @@
 {
-  "templateVersion": "2.2",
+  "templateVersion": "2.3",
   "case": "synthetic_admin",
   "description": "Names of units and the address source: parcels in two gminas and obręby (values joined in parcel order; the unit's address wins over the building's and the parcel's); a building address beating the parcel's; two obręby in one gmina; the parcel's address alone; obręb names as the API gives them (a name once per transaction).",
   "input": [
