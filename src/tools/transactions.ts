@@ -33,6 +33,7 @@ import {
   landUseHint,
   fractionalShareNote,
   transactionTypeNote,
+  PARCEL_ID_EMPTY_NOTE,
 } from "../formatters.js";
 import {
   mapPropertyType,
@@ -238,6 +239,10 @@ async function unknownPlaceNote(
   return placeCandidatesBlock("search_transactions", location, apiKey);
 }
 
+function parcelIdNote(empty: boolean, parcelId: string | undefined): string {
+  return empty && parcelId?.trim() ? PARCEL_ID_EMPTY_NOTE : "";
+}
+
 // summaryOnly branch shared by search_transactions and search_by_area: one summary call, no rows, no
 // error swallowing (an API error should reach the caller rather than read as an empty result).
 async function summaryOnlyResponse(
@@ -257,6 +262,7 @@ async function summaryOnlyResponse(
   return textResponse(
     text +
     listReplyNotes(text, hints, "") +
+    parcelIdNote(summary.data.total === 0, txParams.parcelId) +
     placeNote +
     landUseHint(hints.propertyType, hints.landUse?.join(",")) +
     mpzpWarning(hints.mpzpDesignation) +
@@ -278,6 +284,7 @@ async function yearSeriesResponse(
   return textResponse(
     text +
     listReplyNotes(text, hints, "", { dates: false }) +
+    parcelIdNote(summary.data.total === 0, txParams.parcelId) +
     placeNote +
     landUseHint(hints.propertyType, hints.landUse?.join(",")) +
     mpzpWarning(hints.mpzpDesignation) +
@@ -296,7 +303,7 @@ Neighborhoods (osiedla) are not TERYT districts: pass latitude + longitude (+ ra
 For an exact boundary pass polygon instead of a place or a point: rows only (no summary), newest first, pages 1-20, costs 5 API tokens. location (as district) and street narrow it; teryt, parcelId, buildingNumber, summaryOnly, groupBy, flood/heritage/landslide filters, sort and order are refused. For the land plots inside a shape (not deeds) pass the same polygon to list_parcels_in_area.
 Data note: transaction_date is not recorded for every record.
 Permalink: https://cenogram.pl/ceny-transakcyjne?src=${channelSrc()}#v=1&lat=<A>&lng=<B>&z=16&tx=<id> (use row id and coordinates A,B = lat,lng; omit &tx=<id> for area only).
-Inline [...] notes flag computed values (summed or converted parcel area, inferred property type, the part of the deed price a price/m² divides) and approximated streets; all else is as recorded in the deed.
+Inline [...] notes flag computed values (summed or converted parcel area, inferred property type, the part of the deed price a price/m² divides), approximated streets and an inferred parcel_id (not from the deed); all else is as recorded in the deed, but building numbers omit any flat part.
 Price is always the whole deed's. When it covers another unit and is not split, price/m² is absent: do not divide it.
 ${sheetRecipe()}`,
   {
@@ -469,7 +476,7 @@ ${sheetRecipe()}`,
       const rowNotes = transactionTypeNote(params.transactionType) + fractionalShareNote(txResult.data.data, params.sort);
       const emptyPage = txResult.data.data.length === 0 && pagination.total === 0;
       const placeNote = await unknownPlaceNote(emptyPage, location, params.teryt, txResult.data.suggestions, apiKey);
-      return textResponse(note + list + listReplyNotes(list, echoed, rowNotes) + placeNote + landUseHint(params.propertyType, params.landUse?.join(",")) + mpzpWarning(params.mpzpDesignation) + (bbox === undefined ? "" : BBOX_NOTE) + listAndSummaryFooter(txResult.creditInfo, summaryOutcome));
+      return textResponse(note + list + listReplyNotes(list, echoed, rowNotes) + parcelIdNote(emptyPage, params.parcelId) + placeNote + landUseHint(params.propertyType, params.landUse?.join(",")) + mpzpWarning(params.mpzpDesignation) + (bbox === undefined ? "" : BBOX_NOTE) + listAndSummaryFooter(txResult.creditInfo, summaryOutcome));
     }),
 );
 

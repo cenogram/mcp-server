@@ -23,6 +23,7 @@ const EXPERIMENTAL = [
   "get_flood_risk", "list_flood_risk_locations",
   "list_coverage",
   "list_developer_investments",
+  "get_primary_market_in_area",
   "get_area_report",
 ];
 

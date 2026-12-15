@@ -1,5 +1,5 @@
 {
-  "templateVersion": "2.2",
+  "templateVersion": "2.3",
   "case": "synthetic_shared_values",
   "description": "Columns of one object's value over several objects of a kind: the common value when all objects have it (land use, MPZP as the same set in another order, building type, unit function, floor, rooms, ancillary area, a list of building ids), else the distinct values in object order joined with \"; \" (text in a number column), an object without a value skipped.",
   "input": [

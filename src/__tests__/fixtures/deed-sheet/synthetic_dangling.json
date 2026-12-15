@@ -1,5 +1,5 @@
 {
-  "templateVersion": "2.2",
+  "templateVersion": "2.3",
   "case": "synthetic_dangling",
   "description": "A property reference that points outside the file keeps the price and the lists but empties the counts, sums and single-object columns, and the split is uncertain. The second transaction is uncertain with a count: the counts are compared there.",
   "input": [

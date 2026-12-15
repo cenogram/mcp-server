@@ -147,6 +147,11 @@ export const COMPARE_ENTRY_SPEC = {
   total: { kinds: { number: true } },
   n_market: { kinds: { number: true }, optional: true },
   calculation: MARKET_CALCULATION,
+  median_period: {
+    kinds: { object: true },
+    object: { from: { kinds: { string: true, null: true } }, to: { kinds: { string: true, null: true } } },
+    optional: true,
+  },
   suggestions: { kinds: { array: true }, items: { kinds: { string: true } }, optional: true },
   // Keyed by indicator slug, so the spec cannot list the keys; the fixture carries no demographics.
   demographics: { kinds: { object: true }, object: {}, optional: true },

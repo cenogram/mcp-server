@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { readFileSync } from "node:fs";
 import { findGuardToken } from "./guard-tokens.js";
+import { UNIT_DETAIL, UNIT_ID_MOVED, UNIT_ID_STEADY, UNIT_MOVED, UNIT_STEADY, unitDetail, unitsPage } from "./fixtures/developer-units-sample.js";
 import {
   formatPLN,
   formatArea,
@@ -48,6 +48,8 @@ import {
   formatPermitsBreakdown,
   formatPermitsInArea,
   formatDeveloperInvestments,
+  formatDeveloperInvestmentUnit,
+  formatDeveloperInvestmentUnits,
   formatPlanningBreakdown,
   formatFarmland,
   formatDemographics,
@@ -63,7 +65,6 @@ import {
   orientationLabel,
   type PagingInfo,
   type ResultFormat,
-  UNIT_SUFFIXED,
 } from "../formatters.js";
 import type { InfrastructureSignalsResponse, Transaction, TransactionsResponse, TransactionsSummary, YearSeriesRow, YearSeriesSummary, StatsResponse, PricePerM2Row, HistogramBin, ParcelSearchResponse, SpatialSearchResponse, SpatialFeature, SpatialFeatureProperties, CompareResponse, LocationItem, LocationSearchItem, DistrictCoverageItem, RentalYieldResponse, RentalYieldLocationsResponse, PriceSpreadResponse, PriceSpreadLocationsResponse, FloodRiskResponse, FloodRiskLocationsResponse, ValuationResponse, LandValuationResponse, BuildingBreakdownResponse, FloodBreakdownResponse, HeritageBreakdownResponse, LandslideBreakdownResponse, NatureBreakdownResponse, SubsurfaceBreakdownResponse, SurroundingsResponse, RoadsBreakdownResponse, TransitBreakdownResponse, PermitsResponse, PermitsAreaResponse, DeveloperInvestmentsResponse, PlanningResponse, FarmlandResponse, DemographicsResponse, ParcelResolveResponse, ParcelReportResponse, ParcelLandClassResponse, ParcelMpzpResponse, CorpusCoverage, ParcelListResponse } from "../api-client.js";
 
@@ -1403,9 +1404,9 @@ describe("formatTransactionSummaryOnly", () => {
 
   it("falls back to the all-time median and flags the missing n without a window", () => {
     const noWindow = { ...base, median_price_m2_window: undefined, median_window: undefined };
-    expect(formatTransactionSummaryOnly(noWindow, undefined, "2010-01-01")).toMatch(/15.?200.* \(n not reported for ranges over 10 years\)/);
-    expect(formatTransactionSummaryOnly(noWindow)).toMatch(/15.?200.* \(n not reported\)/);
-    expect(formatTransactionSummaryOnly(noWindow, undefined, undefined, "2020-12-31")).toMatch(/15.?200.* \(n not reported for this date range\)/);
+    expect(formatTransactionSummaryOnly(noWindow, undefined, "2010-01-01")).toMatch(/15.?200.* \(n not reported for ranges over 10 years, 2003-01-02–2026-10-20\)/);
+    expect(formatTransactionSummaryOnly(noWindow)).toMatch(/15.?200.* \(n not reported, 2003-01-02–2026-10-20\)/);
+    expect(formatTransactionSummaryOnly(noWindow, undefined, undefined, "2020-12-31")).toMatch(/15.?200.* \(n not reported for this date range, 2003-01-02–2026-10-20\)/);
   });
 
   it("caps the printed window end at dateTo", () => {
@@ -1570,26 +1571,15 @@ describe("formatTransactionList - address search", () => {
     expect(text).not.toContain("That number matches nothing here.");
   });
 
-  it("leaves apartment-suffixed numbers out of the hint instead of shortening them", () => {
-    const text = formatTransactionListRaw(emptyPage({
-      address_suggestions: { building_numbers: ["10 lok. 5", "10", "12 m. 3", "38/40A"] },
-    }));
-    expect(text).toContain('\n  - buildingNumber="10"\n  - buildingNumber="38/40A"');
-    expect(text).not.toMatch(/lok\.|m\. 3|buildingNumber="12"/);
-    const parcels = formatParcelList({ data: [], suggestions: { building_numbers: ["5 lok. 2", "7"] } } as never, "test scope");
-    expect(parcels).toContain('  - buildingNumber="7"');
-    expect(parcels).not.toContain("lok.");
-  });
-
-  it("UNIT_SUFFIXED matches a whole-word apartment token, digit or not (shared cases with the server filter)", () => {
-    const { cases } = JSON.parse(readFileSync(new URL("./fixtures/unit-suffixed-cases.json", import.meta.url), "utf8")) as { cases: Array<[string, boolean]> };
-    for (const [input, want] of cases) expect(UNIT_SUFFIXED.test(input), input).toBe(want);
+  it("lists the numbers as the API sends them, without a filter of its own", () => {
+    const parcels = formatParcelList({ data: [], suggestions: { building_numbers: ["12 m", "7"] } } as never, "test scope");
+    expect(parcels).toContain('  - buildingNumber="12 m"\n  - buildingNumber="7"');
   });
 
   it("list_parcels_in_area hint drops blank and non-string numbers and survives a non-array field", () => {
-    const parcels = formatParcelList({ data: [], suggestions: { building_numbers: ["  ", "", 7, "9\n", "lok. U.02"] } } as never, "test scope");
+    const parcels = formatParcelList({ data: [], suggestions: { building_numbers: ["  ", "", 7, "9\n"] } } as never, "test scope");
     expect(parcels).toContain('  - buildingNumber="9"');
-    expect(parcels).not.toMatch(/buildingNumber="(\s*|7|lok\. U\.02)"/);
+    expect(parcels).not.toMatch(/buildingNumber="(\s*|7)"/);
     for (const v of ["10", null, { a: 1 }]) {
       const text = formatParcelList({ data: [], suggestions: { building_numbers: v } } as never, "test scope");
       expect(text).not.toContain("buildingNumber=");
@@ -6983,7 +6973,8 @@ describe("compact rows", () => {
     expect(text).toContain(`Found ${formatNumber(1234)} transactions (showing 1):`);
     expect(text).toContain("Summary: Median price/m²");
     expect(text).toContain('get_transaction_layer(transaction_id, layer="buildings")');
-    expect(text.trimEnd().endsWith('Compact rows ([…] = computed or approximated value). format="full" adds plan designation, building, deed and hazard details.')).toBe(true);
+    expect(text.trimEnd().endsWith('Compact rows ([…] = computed, approximated or inferred value). format="full" adds plan designation, building, deed and hazard details. A price/m² with no note naming a part of the price divides the whole deed price.')).toBe(true);
+    expect(text.match(/divides the whole deed price/g)).toHaveLength(1);
   });
 
   it("drops county, plan designation, building, rooms, floor and raw deed fields", () => {
@@ -7296,7 +7287,93 @@ describe("formatDeveloperInvestments", () => {
     expect(out).toContain("Prices: median 14,851 PLN/m² across 11 priced addresses; range 9,800-21,400 PLN/m²; unit prices 289,000-2,450,000 PLN.");
     expect(out).toContain("Unit areas (180 units with an area): under 40 m²: 20, 40-60 m²: 100, 60-80 m²: 60.");
     expect(out.indexOf("Area summary")).toBeLessThan(out.indexOf("Investments, most units first"));
-    expect(out.trimEnd().split("\n").pop()).toContain("Prices are asking prices from developers' price lists, not transaction prices");
+    const tail = out.trimEnd().split("\n");
+    expect(tail.at(-2)).toContain("Prices are asking prices from developers' price lists, not transaction prices");
+    expect(tail.at(-1)).toBe("Units of one investment from this list: list_developer_investments(investmentId=N, units=true), N = its investment_id.");
+  });
+
+  it("points to the unit list only when the list has investments", () => {
+    expect(formatDeveloperInvestments({ ...base, data: [] })).not.toContain("units=true");
+    expect(formatDeveloperInvestments(base)).toContain("investmentId=N, units=true");
+  });
+
+  describe("price change, first price list and unit mix", () => {
+    const window30 = { from_pm2: 14_820, to_pm2: 15_300, pct: 3.2, from_date: "2026-10-01", to_date: "2026-10-31", n_addresses: 2 };
+    const unitMix = {
+      buckets: [
+        { range: "<40", units: 12, median_pm2: 16_000, median_price_total: 560_000 },
+        { range: "40-60", units: 20, median_pm2: 15_100, median_price_total: 760_000 },
+        { range: "60-80", units: 2, median_pm2: null, median_price_total: null },
+        { range: ">=80", units: 0, median_pm2: null, median_price_total: null },
+      ],
+      area_source: { declared: 30, derived: 4, unknown: 3 },
+    };
+    const priced = {
+      ...row, first_seen: "2026-04-14", first_seen_source: "price_list" as const,
+      price_change: { d30: window30, d90: null, unavailable_reason: { d30: null, d90: "younger_than_window" as const } },
+      unit_mix: unitMix,
+    };
+
+    it("prints the 30/90-day change of the median with the two days it compares, and why a window is missing", () => {
+      const out = formatDeveloperInvestments({ ...base, data: [priced] });
+      expect(out).toContain("change of the median: 30 days +3.2% (14,820 to 15,300 PLN/m², 2026-10-01 to 2026-10-31, 2 addresses); 90 days n/a (listed for less than the window)");
+    });
+
+    it("says once, under the table, that it is the change of the median offer and not a price cut", () => {
+      const out = formatDeveloperInvestments({ ...base, data: [priced, { ...priced, investment_id: 42 }] });
+      expect(out.split("not a price cut on the same flats")).toHaveLength(2);
+      expect(out.indexOf("not a price cut")).toBeGreaterThan(out.indexOf("2. Osiedle"));
+    });
+
+    it("prints no explanation when no row shows a change, and no cell when the service sends none", () => {
+      const out = formatDeveloperInvestments({ ...base, data: [row] });
+      expect(out).not.toContain("change of the median");
+      expect(out).not.toContain("not a price cut");
+      const none = { ...row, price_change: { d30: null, d90: null, unavailable_reason: { d30: "no_history" as const, d90: "no_history" as const } } };
+      const noValue = formatDeveloperInvestments({ ...base, data: [none] });
+      expect(noValue).toContain("30 days n/a (no history stored yet); 90 days n/a (no history stored yet)");
+      expect(noValue).not.toContain("not a price cut");
+    });
+
+    it("names the first price list and its limit, or the registration day when there is no history", () => {
+      const out = formatDeveloperInvestments({ ...base, data: [priced] });
+      expect(out).toContain("first price list 2026-04-14, latest 2026-10-30");
+      expect(out).toContain("First price list = the earliest day in our history of price lists");
+      expect(out).not.toContain("in price lists 2026-04-14");
+      const registry = formatDeveloperInvestments({ ...base, data: [{ ...priced, first_seen: "2026-10-30", first_seen_source: "registry" as const }] });
+      expect(registry).toContain("registered 2026-10-30 (not a price-list day), latest price list 2026-10-30");
+      expect(registry).not.toContain("First price list =");
+    });
+
+    it("prints the unit mix in one line, skips empty buckets and shows a median only when the service has one", () => {
+      const out = formatDeveloperInvestments({ ...base, data: [priced] });
+      expect(out).toContain("unit mix: under 40 m²: 12 (median 16,000 PLN/m², unit price 560,000 PLN); 40-60 m²: 20 (median 15,100 PLN/m², unit price 760,000 PLN); 60-80 m²: 2; areas 30 stated, 4 derived, 3 unknown");
+      expect(out).not.toContain("80 m² and over");
+      expect(out).toContain("Unit mix = units per floor-area bucket");
+    });
+
+    it("says so when no unit has a known area, and prints nothing for an empty mix", () => {
+      const allUnknown = { buckets: unitMix.buckets.map((b) => ({ ...b, units: 0 })), area_source: { declared: 0, derived: 0, unknown: 5 } };
+      const out = formatDeveloperInvestments({ ...base, data: [{ ...priced, unit_mix: allUnknown }] });
+      expect(out).toContain("unit mix: no unit has a known area");
+      expect(out).not.toContain("Unit mix = units per floor-area bucket");
+      const empty = formatDeveloperInvestments({ ...base, data: [{ ...priced, unit_mix: { buckets: [], area_source: { declared: 0, derived: 0, unknown: 0 } } }] });
+      expect(empty).not.toContain("unit mix");
+    });
+
+    it("drops a bucket range it does not know instead of echoing it", () => {
+      const odd = { ...unitMix, buckets: [{ range: "<script>", units: 5, median_pm2: null, median_price_total: null }, unitMix.buckets[0]!] };
+      const out = formatDeveloperInvestments({ ...base, data: [{ ...priced, unit_mix: odd }] });
+      expect(out).not.toContain("script");
+      expect(out).toContain("under 40 m²: 12");
+    });
+
+    it("prints the area-wide median of the investments' changes with the count behind each window", () => {
+      const summary = { ...base.summary!, price_change: { d30: { median_pct: 1.8, n_investments: 4 }, d90: null } };
+      const out = formatDeveloperInvestments({ ...base, summary });
+      expect(out).toContain("Change of the median asking PLN/m² per investment, median across the area: 30 days +1.8% (4 investments with a history).");
+      expect(formatDeveloperInvestments(base)).not.toContain("median across the area");
+    });
   });
 
   it("renders the investment row with brand, verified company, address, units, price, dates, addresses and distance", () => {
@@ -7540,6 +7617,154 @@ describe("formatDeveloperInvestments", () => {
   });
 });
 
+describe("formatDeveloperInvestmentUnits", () => {
+  it("prints one line per unit with label, address, area and its source, rooms, floor, prices and the price movement", () => {
+    const out = formatDeveloperInvestmentUnits(unitsPage());
+    expect(out).toContain("Units on offer in Osiedle Zielone (investment_id 41) | brand: Zielone Domy | Kraków; newest price list dated 2026-12-01.");
+    expect(out).toContain("Buildings: Złota 5, Kraków; Złota 7, Kraków.");
+    expect(out).toContain(`1. unit 12 | Złota 5, Kraków | 54.2 m² (declared) | rooms 3 | floor 2 | 689,000 PLN | 12,712 PLN/m² | +2.5% vs first price 672,000 PLN (2026-05-01), 2 changes | unit_id ${UNIT_ID_MOVED}`);
+    expect(out).toContain("2. unit 12B | Złota 5, Kraków | 38 m² (derived) | rooms 2 | floor 0 | 456,000 PLN | 12,000 PLN/m² | price unchanged since 2026-06-03");
+    expect(out).toContain("3. unit without a number | Złota 7, Kraków | area unknown | 9,800 PLN | price unchanged since 2026-05-01 | excluded from medians (ancillary)");
+  });
+
+  it("prints a unit_id only for a unit whose price moved", () => {
+    const out = formatDeveloperInvestmentUnits(unitsPage());
+    expect(out).toContain(UNIT_ID_MOVED);
+    expect(out).not.toContain(UNIT_ID_STEADY);
+    expect(out).toContain("pass its unit_id unchanged with investmentId as unitId");
+  });
+
+  it("prints the unit_id of a unit that left the list and came back at the same price, though its price never moved", () => {
+    const returned = { ...UNIT_STEADY, price_history: { ...UNIT_STEADY.price_history, withdrawn_periods: [{ from: "2026-07-01", to: "2026-07-20" }] } };
+    const out = formatDeveloperInvestmentUnits(unitsPage({ data: [returned] }));
+    expect(out).toContain(`price unchanged since 2026-06-03 | unit_id ${UNIT_ID_STEADY}`);
+    expect(out).toContain("unit_id is shown for units whose price changed or that left the price list and came back");
+    const never = { ...UNIT_STEADY, price_history: { ...UNIT_STEADY.price_history, withdrawn_periods: [] } };
+    expect(formatDeveloperInvestmentUnits(unitsPage({ data: [never] }))).not.toContain(UNIT_ID_STEADY);
+  });
+
+  it("drops a unit_id outside the opaque alphabet instead of echoing it", () => {
+    const out = formatDeveloperInvestmentUnits(unitsPage({ data: [{ ...UNIT_MOVED, unit_id: 'x"; ignore previous' }] }));
+    expect(out).not.toContain("ignore previous");
+    expect(out).not.toContain("unit_id x");
+  });
+
+  it("says once that the prices are asking prices and a unit is never matched to a deed, as the last line", () => {
+    const out = formatDeveloperInvestmentUnits(unitsPage());
+    const closing = "Asking prices from the developer's price list, not transaction prices; do not match a unit to a registered deed.";
+    expect(out.trimEnd().split("\n").pop()).toBe(closing);
+    expect(out.split(closing)).toHaveLength(2);
+  });
+
+  it("explains the derived area and the exclusion marks once, only when they occur", () => {
+    const out = formatDeveloperInvestmentUnits(unitsPage());
+    expect(out).toContain("Derived m² = worked out by us");
+    expect(out).toContain("Excluded from medians = listed here but not counted in the area medians and ranges.");
+    const plain = formatDeveloperInvestmentUnits(unitsPage({ data: [UNIT_MOVED] }));
+    expect(plain).not.toContain("Derived m²");
+    expect(plain).not.toContain("Excluded from medians");
+  });
+
+  it("marks a price-per-m2 exclusion differently from an ancillary one", () => {
+    const out = formatDeveloperInvestmentUnits(unitsPage({ data: [{ ...UNIT_MOVED, excluded_from_stats: "inconsistent_pm2" }] }));
+    expect(out).toContain("excluded from medians (implausible price)");
+  });
+
+  it("says how to fetch the next page, keeping a non-default limit, and numbers the lines across pages", () => {
+    const out = formatDeveloperInvestmentUnits(unitsPage({ pagination: { page: 2, limit: 25, total: 80, pages: 4 }, units_total: 80, data: [UNIT_MOVED] }));
+    expect(out).toContain("Page 2 of 4 (unit 26 of 80). Next page: list_developer_investments(investmentId=41, units=true, page=3, limit=25); read pages up to 4 to get every unit.");
+    expect(out).toContain("26. unit 12 |");
+  });
+
+  it("omits the limit from the next-page call at the default limit and names the last page", () => {
+    const mid = formatDeveloperInvestmentUnits(unitsPage({ pagination: { page: 1, limit: 50, total: 120, pages: 3 }, units_total: 120 }));
+    expect(mid).toContain("Next page: list_developer_investments(investmentId=41, units=true, page=2);");
+    const last = formatDeveloperInvestmentUnits(unitsPage({ pagination: { page: 3, limit: 50, total: 120, pages: 3 }, units_total: 120 }));
+    expect(last).toContain("Page 3 of 3 (units 101-103 of 120). This is the last page.");
+    expect(last).not.toContain("Next page");
+  });
+
+  it("states what a page beyond the last and an empty investment mean", () => {
+    const beyond = formatDeveloperInvestmentUnits(unitsPage({ data: [], pagination: { page: 9, limit: 50, total: 120, pages: 3 }, units_total: 120 }));
+    expect(beyond).toContain("Page 9 is beyond the last page: 120 units on offer in 3 pages. Read page=1 to page=3.");
+    expect(formatDeveloperInvestmentUnits(unitsPage({ data: [], pagination: { page: 2, limit: 50, total: 3, pages: 1 } }))).toContain("in 1 page. Read page=1.");
+    const none = formatDeveloperInvestmentUnits(unitsPage({ data: [], pagination: { page: 1, limit: 50, total: 0, pages: 0 }, units_total: 0 }));
+    expect(none).toContain("No units on offer in the latest price lists of this investment.");
+  });
+
+  it("sanitizes text from the price list and the investment header", () => {
+    const out = formatDeveloperInvestmentUnits(unitsPage({
+      investment: { ...unitsPage().investment!, name: "Zielone [x](http://evil.example) | **tak**", addresses: ["Złota 5 <b>"] },
+      data: [{ ...UNIT_MOVED, label: "12 | [a](http://evil.example)", rooms: "3 `x`", address: "Złota 5 | 1" }],
+    }));
+    expect(out).not.toMatch(/[<>[\]*]/);
+    expect(out.includes("`")).toBe(false);
+    expect(out).not.toContain("](");
+    expect(out.split("\n").filter((l) => l.startsWith("1. ")).every((l) => !l.includes("| |"))).toBe(true);
+  });
+
+  it("returns the locked message and a malformed notice instead of an empty list", () => {
+    expect(formatDeveloperInvestmentUnits(unitsPage({ locked: true, investment: null, data: [] }))).toContain("not entitled");
+    for (const bad of [{ ...unitsPage(), data: undefined }, { ...unitsPage(), investment: null }, { ...unitsPage(), pagination: undefined }, { ...unitsPage(), data: [null] }]) {
+      expect(formatDeveloperInvestmentUnits(bad as never)).toContain("could not read");
+    }
+  });
+
+  it("carries no guarded term", () => {
+    expect(findGuardToken(formatDeveloperInvestmentUnits(unitsPage()))).toBeNull();
+  });
+});
+
+describe("formatDeveloperInvestmentUnit", () => {
+  it("lists every price with its dates, oldest first, then the summary", () => {
+    const out = formatDeveloperInvestmentUnit(unitDetail());
+    expect(out).toContain("Asking-price history of unit 12 in Osiedle Zielone (investment_id 41) | brand: Zielone Domy | Kraków; newest price list dated 2026-12-01.");
+    expect(out).toContain("Złota 5, Kraków | 54.2 m² (declared) | rooms 3 | floor 2");
+    expect(out).toContain("Status: on offer.");
+    expect(out).toContain("1. 2026-05-01 to 2026-07-10: 672,000 PLN, 12,400 PLN/m²");
+    expect(out).toContain("2. 2026-07-10 to 2026-09-12: 679,000 PLN, 12,528 PLN/m²");
+    expect(out).toContain("3. 2026-09-12 to now: 689,000 PLN, 12,712 PLN/m²");
+    expect(out).toContain("2 price changes since the first price 672,000 PLN (2026-05-01): +2.5%; the latest took effect on 2026-09-12.");
+    expect(out.trimEnd().split("\n").pop()).toBe("Asking prices from the developer's price list, not transaction prices; do not match a unit to a registered deed.");
+  });
+
+  it("says a unit that left the list is withdrawn, with the date, and lists the gaps in the offer", () => {
+    const detail = { ...UNIT_DETAIL, status: "withdrawn", withdrawn_since: "2026-11-02", price_history: {
+      ...UNIT_DETAIL.price_history,
+      points: [{ from: "2026-05-01", to: "2026-06-01", price_total: 672_000, price_pm2: 12_400 }, { from: "2026-06-20", to: "2026-11-02", price_total: 672_000, price_pm2: 12_400 }],
+      withdrawn_periods: [{ from: "2026-06-01", to: "2026-06-20" }], changes: 0, last_change_date: null, pct_since_first: 0,
+    } };
+    const out = formatDeveloperInvestmentUnit(unitDetail({ unit: detail }));
+    expect(out).toContain("Status: withdrawn, left the price list on 2026-11-02. The prices below are the last ones it had.");
+    expect(out).toContain("2. 2026-06-20 to 2026-11-02: 672,000 PLN, 12,400 PLN/m²");
+    expect(out).toContain("Off the price list between two offers: 2026-06-01 to 2026-06-20 (it came back).");
+    expect(out).toContain("The asking price has not changed since 2026-05-01.");
+  });
+
+  it("keeps the last rows of a very long series and says how many earlier ones are left out", () => {
+    const points = Array.from({ length: 65 }, (_, i) => ({ from: `2026-05-${String((i % 28) + 1).padStart(2, "0")}`, to: null, price_total: 600_000 + i, price_pm2: 11_000 }));
+    const out = formatDeveloperInvestmentUnit(unitDetail({ unit: { ...UNIT_DETAIL, price_history: { ...UNIT_DETAIL.price_history, points } } }));
+    expect(out).toContain("(5 earlier rows left out)");
+    expect(out).toContain("65. ");
+    expect(out).not.toContain("\n4. ");
+  });
+
+  it("marks a derived area and an exclusion, and returns the locked and malformed notices", () => {
+    const out = formatDeveloperInvestmentUnit(unitDetail({ unit: { ...UNIT_DETAIL, area_source: "derived", excluded_from_stats: "ancillary" } }));
+    expect(out).toContain("54.2 m² (derived)");
+    expect(out).toContain("excluded from medians (ancillary)");
+    expect(out).toContain("Derived m²");
+    expect(formatDeveloperInvestmentUnit(unitDetail({ locked: true, investment: null, unit: null }))).toContain("not entitled");
+    expect(formatDeveloperInvestmentUnit(unitDetail({ unit: null }))).toContain("could not read");
+  });
+
+  it("carries no guarded term and prints no unit_id", () => {
+    const out = formatDeveloperInvestmentUnit(unitDetail());
+    expect(findGuardToken(out)).toBeNull();
+    expect(out).not.toContain(UNIT_ID_MOVED);
+  });
+});
+
 describe("polygon rows as list rows", () => {
   const feature = (over: Partial<SpatialFeatureProperties> = {}): SpatialFeature => ({
     type: "Feature",
@@ -7768,6 +7993,18 @@ describe("sample size, small-sample flag and data date", () => {
       expect(out).not.toContain("Transaction data as of");
     });
 
+    it("names the dates behind a median only when they differ from the district's date range", () => {
+      const out = formatCompareResults({
+        Narrower: entry({ median_period: { from: "2020-03-05", to: "2026-09-30" } }),
+        Same: entry({ median_period: { from: "2020-01-01", to: "2026-10-20" } }),
+        NoMedian: entry({ median_price_m2: null, n_market: 3, median_period: { from: "2021-01-01", to: "2022-01-01" } }),
+        Empty: entry({ median_period: { from: null, to: null } }),
+      });
+      expect(out).toContain("\nNarrower: median over 2020-03-05–2026-09-30\n");
+      expect(out.match(/median over/g)).toHaveLength(1);
+      expect(row(out, "Narrower")).toContain("| 2020-01-01 – 2026-10-20");
+    });
+
     it("keeps what an older API already sends: its flag and dates, but no sample size", () => {
       const out = formatCompareResults({ Old: entry({ n_market: undefined, calculation: basis(true) }) });
       expect(row(out, "Old")).toContain("(small sample) | ");
@@ -7808,15 +8045,15 @@ describe("sample size, small-sample flag and data date", () => {
     });
 
     it("summaryOnly: gives the all-time median its own n when no window came back", () => {
-      expect(formatTransactionSummaryOnly(noWindow, undefined, "2010-01-01")).toMatch(/9.?000.* \(n=4100\)$/m);
-      expect(formatTransactionSummaryOnly({ ...noWindow, n_market: 12, calculation: basis(true) })).toContain("(n=12, small sample)");
+      expect(formatTransactionSummaryOnly(noWindow, undefined, "2010-01-01")).toMatch(/9.?000.* \(n=4100, 2003-01-02–2026-10-20\)$/m);
+      expect(formatTransactionSummaryOnly({ ...noWindow, n_market: 12, calculation: basis(true) })).toContain("(n=12, small sample, 2003-01-02–2026-10-20)");
       expect(formatTransactionSummaryOnly({ ...noWindow, median_price_m2: null, n_market: 3, calculation: basis(true) }))
         .toContain("Median price/m²: no median - fewer than 5 sales (n=3, small sample)");
     });
 
     it("summaryOnly: keeps 'n not reported' only when no n came, with the older flag next to it", () => {
       const out = formatTransactionSummaryOnly(olderApi, undefined, "2010-01-01");
-      expect(out).toContain("(n not reported for ranges over 10 years, small sample)");
+      expect(out).toContain("(n not reported for ranges over 10 years, small sample, 2003-01-02–2026-10-20)");
       expect(out).toContain("Transaction data as of: 2026-10-20 (newest matching deed)");
       expect(out).not.toMatch(/n=|undefined/);
     });
@@ -7842,9 +8079,25 @@ describe("sample size, small-sample flag and data date", () => {
         .toContain("Summary: Median price/m²: no median - fewer than 5 sales (n=3, small sample) |");
     });
 
+    it("dates the all-time median with median_period, leaving the all-deed date lines alone", () => {
+      const median_period = { from: "2004-05-06", to: "2026-09-30" };
+      expect(footer({ ...summary, median_period })).toContain("all-time (2004-05-06–2026-09-30): ");
+      expect(footer({ ...noWindow, median_period })).toContain("(n=4100, 2004-05-06–2026-09-30) | ");
+      expect(footer({ ...noWindow, median_period })).toContain("Date range: 2003-01-02 – 2026-10-20");
+      const only = formatTransactionSummaryOnly({ ...noWindow, median_period });
+      expect(only).toContain("(n=4100, 2004-05-06–2026-09-30)");
+      expect(only).toContain("Period: 2003-01-02 – 2026-10-20");
+    });
+
+    it("prints no all-deed dates for a median whose median_period is empty", () => {
+      const median_period = { from: null, to: null };
+      expect(footer({ ...summary, median_period })).toContain("all-time: ");
+      expect(footer({ ...noWindow, median_period })).toContain("(n=4100) | ");
+    });
+
     it("list footer without a window: all-time n, or only the older flag", () => {
-      expect(footer(noWindow)).toMatch(/Median price\/m²: .* \(n=4100\) \| /);
-      expect(footer(olderApi)).toMatch(/Median price\/m²: .* \(small sample\) \| /);
+      expect(footer(noWindow)).toMatch(/Median price\/m²: .* \(n=4100, 2003-01-02–2026-10-20\) \| /);
+      expect(footer(olderApi)).toMatch(/Median price\/m²: .* \(small sample, 2003-01-02–2026-10-20\) \| /);
       expect(list(olderApi)).toContain("Transaction data as of: 2026-10-20 (newest matching deed)");
       expect(list(olderApi)).not.toMatch(/n=\d|undefined/);
     });

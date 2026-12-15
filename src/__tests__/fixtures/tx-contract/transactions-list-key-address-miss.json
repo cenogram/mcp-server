@@ -1,0 +1,17 @@
+{
+  "address_suggestions": {
+    "building_numbers": [
+      "56B",
+      "54",
+      "52C"
+    ]
+  },
+  "data": [],
+  "hint": "Numer nie pasuje do żadnej transakcji przy tej ulicy w tym zakresie; numery, które mają transakcje: 56B, 54, 52C.",
+  "pagination": {
+    "limit": 100,
+    "page": 1,
+    "pages": 0,
+    "total": 0
+  }
+}

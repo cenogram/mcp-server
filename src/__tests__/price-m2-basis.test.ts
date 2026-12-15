@@ -3,6 +3,7 @@
 import { describe, it, expect } from "vitest";
 import { formatPLN, formatSpatialResults, formatTransaction, formatTransactionList } from "../formatters.js";
 import { reportTxLine } from "../formatters/parcel-report-sections.js";
+import { formatPLNExact } from "../formatters/shared.js";
 import type { Transaction, TransactionsResponse } from "../api-client.js";
 import { toSpatial } from "./fixtures/compact-fixtures.js";
 
@@ -96,6 +97,29 @@ describe.each(renders)("price/m² basis: %s render", (_name, render) => {
     const text = render(withBasis("unsplit", null, { price_per_m2: null, share_basis: "fraction", ownership_share: "1/2" }));
     expect(text).not.toContain("Price/m²");
     expect(text).toMatch(/fractional share|Share: 1\/2/);
+  });
+
+  // Land under 100 zł/m² takes the 2-decimal branch, which also derives zł/ha.
+  const cheapLand = (amount: string | null, basis: string | null): Transaction =>
+    withBasis(basis, amount, {
+      property_type: 1, usable_area_m2: null, parcel_area: 1800, price_gross: 100000,
+      price_per_m2: 40, price_per_m2_exact: "40.00",
+    });
+
+  it("tags sub-100 land priced by the property's own price and derives zł/ha from that price", () => {
+    const text = render(cheapLand("72000.00", "property"));
+    const perHa = formatPLN((72000 / 1800) * 10000);
+    expect(text).toContain(`Price/m²: ${formatPLNExact(40)} (≈ ${perHa}/ha) [from this property's price in the deed: ${formatPLN(72000)}]`);
+    expect(text).toContain(`Price: ${formatPLN(100000)}`);
+  });
+
+  it("derives sub-100 zł/ha from the deed price for a whole-deed basis and for an API without the fields", () => {
+    const perHa = formatPLN((100000 / 1800) * 10000);
+    for (const tx of [cheapLand("100000.00", "deed"), cheapLand(null, null)]) {
+      const text = render(tx);
+      expect(text).toContain(`Price/m²: ${formatPLNExact(40)} (≈ ${perHa}/ha)`);
+      expect(text).not.toContain("[from this");
+    }
   });
 });
 

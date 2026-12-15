@@ -67,6 +67,7 @@ const EXPERIMENTAL_ORDER = [
   "list_flood_risk_locations",
   "list_coverage",
   "list_developer_investments",
+  "get_primary_market_in_area",
   "get_area_report",
   "get_transaction_layer",
   "get_permits_in_area",

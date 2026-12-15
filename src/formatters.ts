@@ -1,11 +1,11 @@
 // Public formatter surface: the code lives in ./formatters/*; this file only re-exports it.
 // Explicit lists (no `export *`) keep the internal helpers of shared.ts off the public API.
 
-export { MARKET_CAVEAT, formatPLN, formatArea, formatNumber, UNIT_SUFFIXED } from "./formatters/shared.js";
+export { MARKET_CAVEAT, formatPLN, formatArea, formatNumber } from "./formatters/shared.js";
 export type { ResultFormat, PagingInfo } from "./formatters/shared.js";
 export {
   formatTransaction, landUseHint, fractionalShareNote, transactionTypeNote, formatTransactionSummaryOnly,
-  formatYearSeries, formatTransactionList,
+  formatYearSeries, formatTransactionList, PARCEL_ID_EMPTY_NOTE,
 } from "./formatters/transactions.js";
 export {
   formatMarketOverview, formatPriceStats, histogramScopeNote, formatHistogram,
@@ -26,7 +26,8 @@ export {
   surroundingsCells, formatSurroundings, formatRoads, formatTransitBreakdown, permitCells,
   formatPermitsBreakdown,
 } from "./formatters/parcel-surroundings.js";
-export { formatPermitsInArea, formatDeveloperInvestments } from "./formatters/permits-investments.js";
+export { formatPermitsInArea, formatDeveloperInvestments, formatPrimaryMarketInArea } from "./formatters/permits-investments.js";
+export { formatDeveloperInvestmentUnit, formatDeveloperInvestmentUnits } from "./formatters/developer-units.js";
 export { formatPlanningBreakdown, formatFarmland } from "./formatters/planning.js";
 export {
   formatLocationHierarchy, coverageKey, buildCoverageMap, formatNeighbourhoodNote, formatLocationSearch,

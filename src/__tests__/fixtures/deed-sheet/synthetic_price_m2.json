@@ -1,5 +1,5 @@
 {
-  "templateVersion": "2.2",
+  "templateVersion": "2.3",
   "case": "synthetic_price_m2",
   "description": "Cena za m²: one flat by its area (with its building and parcel), also when a share in the land that holds its building goes with it, unbuilt land by the parcels' sum or, without one, by the declared area, unbuilt land at shares by the declared areas, a half-cent tie rounded up, a flat and a garage in separate properties (the flat's property price is divided), and every case left empty: a flat with a second flat beside a land share that holds a building, a flat with a building that has no land, land at a share without its declared area, built land with and without a building object, a missing type, a flat and a garage in one property with no price split, a 1/2 share of the flat, price 0 or missing, a flat without area, a uncertain split, objects of the source left out of the answer. A reconstructed split is counted.",
   "input": [

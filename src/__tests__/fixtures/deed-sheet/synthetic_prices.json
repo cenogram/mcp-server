@@ -1,5 +1,5 @@
 {
-  "templateVersion": "2.2",
+  "templateVersion": "2.3",
   "case": "synthetic_prices",
   "description": "Zero prices next to missing ones at the transaction, property and component level (a 0 beside a positive property price is noted, all property prices 0 is not); a VAT amount with the net price; VAT written as a rate at all three levels, which stays out of the złoty columns and is named in Uwagi. Price checks in Uwagi: a price under 5 000 zł for a flat or a house but not for unbuilt land or a property without a type, a sum of property prices 1.01% and 0.99% off the price, no VAT on the primary market (with an amount, with a rate, on the secondary market).",
   "input": [

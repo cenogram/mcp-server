@@ -3,9 +3,9 @@ import type {
   ReportDesignationContext, ReportShape,
 } from "../api-client.js";
 import { channelSrc } from "../transport-mode.js";
-import { PROPERTY_TYPES, LAND_USES, formatDesignationTokens } from "../mappings.js";
+import { PROPERTY_TYPES, LAND_USES, formatDesignationTokens, PARCEL_INFERRED_NOTE } from "../mappings.js";
 import {
-  marketLabel, HERITAGE_DISCLAIMER, LANDSLIDE_RISK_NOTE, formatPLN, formatArea, PROTECTION_RANK_LABEL,
+  marketLabel, isInferredParcel, HERITAGE_DISCLAIMER, LANDSLIDE_RISK_NOTE, formatPLN, formatArea, PROTECTION_RANK_LABEL,
   BUILDING_RESTRICTION_NOTE, finiteMeasure, ROAD_INDICATOR_GLOSS, stringList, toNum, PRICE_M2_UNSPLIT_NOTE, priceM2BasisNote,
 } from "./shared.js";
 import { LANDSLIDE_OVERLAP_NOTE } from "./parcel-hazards.js";
@@ -522,7 +522,8 @@ export function reportTxLine(r: Record<string, unknown>): string {
   const basisNote = priceM2BasisNote({ price_gross: toNum(r.price_gross), price_m2_amount: toNum(r.price_m2_amount), price_m2_amount_basis: basis });
   const perM2 = basis === "unsplit" ? PRICE_M2_UNSPLIT_NOTE : ppm2 != null ? `${formatPLN(ppm2)}/m2${basisNote}` : null;
   const tail = [area != null ? formatArea(area) : null, perM2].filter(Boolean).join(", ");
-  return `  - ${date} — ${type}, ${market} — ${price}${tail ? ` (${tail})` : ""}`;
+  const inferredTag = isInferredParcel(r.parcel_source) ? ` [${PARCEL_INFERRED_NOTE}]` : "";
+  return `  - ${date} — ${type}, ${market} — ${price}${tail ? ` (${tail})` : ""}${inferredTag}`;
 }
 
 // One market-context price value (no label): suppressed hides the median (too few sales), no_data

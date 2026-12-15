@@ -73,11 +73,15 @@ interface SpreadYieldParams {
 
 function areaInputOf(p: SpreadYieldParams): SpatialAreaParams | null {
   if (p.polygon === undefined && p.latitude === undefined && p.longitude === undefined && p.radiusKm === undefined) return null;
-  return { polygon: p.polygon, latitude: p.latitude, longitude: p.longitude, radiusKm: p.radiusKm, areaBucket: p.areaBucket };
+  return { polygon: p.polygon, latitude: p.latitude, longitude: p.longitude, radiusKm: p.radiusKm, areaBucket: p.areaBucket, marketType: p.marketType };
 }
 
+// The rent side of the yield has no market split, so only the spread takes a primary-market area.
+const YIELD_AREA_MARKETS = ["secondary"] as const;
+const SPREAD_AREA_MARKETS = ["secondary", "primary"] as const;
+
 /** Pre-flight for an area lookup: mirrors the API's 400s so a bad call costs nothing. */
-function areaModeError(p: SpreadYieldParams): string | null {
+function areaModeError(p: SpreadYieldParams, markets: readonly string[]): string | null {
   const circle = [p.latitude, p.longitude, p.radiusKm].filter((v) => v !== undefined).length;
   if (p.polygon !== undefined && circle > 0) return "Send either polygon or latitude+longitude+radiusKm, not both.";
   if (p.polygon === undefined && circle < 3) return "A circle needs latitude, longitude and radiusKm together.";
@@ -87,7 +91,11 @@ function areaModeError(p: SpreadYieldParams): string | null {
   if (p.areaBucket && p.areaBucket !== "all" && !(AREA_BUCKETS as readonly string[]).includes(p.areaBucket)) {
     return `areaBucket for an area must be one of: all, ${AREA_BUCKETS.join(", ")}.`;
   }
-  if (isGiven(p.marketType) && p.marketType !== "secondary") return "An area covers the secondary market only: drop marketType or pass 'secondary'.";
+  if (p.marketType !== undefined && isGiven(p.marketType) && !markets.includes(p.marketType)) {
+    return markets.length === 1
+      ? "An area covers the secondary market only: drop marketType or pass 'secondary'."
+      : "An area covers the secondary (default) or primary market: drop marketType or pass one of them.";
+  }
   return null;
 }
 
@@ -141,7 +149,7 @@ By code: counties (miasta na prawach powiatu) and Warszawa's 18 districts with a
       if (blank) return errorResponse(blank);
       const area = areaInputOf(params);
       if (area) {
-        const refusal = areaModeError(params);
+        const refusal = areaModeError(params, YIELD_AREA_MARKETS);
         if (refusal) return { content: [{ type: "text" as const, text: refusal }], isError: true };
         return spatialCall(() => getRentalYieldSpatial(area, apiKey), formatRentalYieldArea);
       }
@@ -194,7 +202,7 @@ By code: counties (miasta na prawach powiatu) and Warszawa's 18 districts with a
     location: SPREAD_YIELD_LOCATION,
     teryt: SPREAD_YIELD_TERYT,
     marketType: z.enum(["primary", "secondary", "all"]).optional().describe(
-      "Narrows both sides: 'all' (default), 'secondary' or 'primary'. An area takes secondary only.",
+      "Narrows both sides: 'all' (default), 'secondary' or 'primary'. An area takes secondary (default) or primary.",
     ),
     areaBucket: SPREAD_YIELD_AREA_BUCKET,
     ...AREA_INPUT_FIELDS,
@@ -207,7 +215,7 @@ By code: counties (miasta na prawach powiatu) and Warszawa's 18 districts with a
       if (blank) return errorResponse(blank);
       const area = areaInputOf(params);
       if (area) {
-        const refusal = areaModeError(params);
+        const refusal = areaModeError(params, SPREAD_AREA_MARKETS);
         if (refusal) return { content: [{ type: "text" as const, text: refusal }], isError: true };
         return spatialCall(() => getPriceSpreadSpatial(area, apiKey), formatPriceSpreadArea);
       }

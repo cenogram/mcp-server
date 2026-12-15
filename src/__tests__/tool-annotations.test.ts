@@ -30,9 +30,9 @@ async function listWithExperimentalTools(): Promise<Tool[]> {
 describe("tool annotations", () => {
   it("declares a title and explicit boolean read/destructive/open-world hints on every tool, openWorldHint true only on parcel tools with an external lookup", async () => {
     const tools = await listWithExperimentalTools();
-    expect(tools.length).toBe(22);
+    expect(tools.length).toBe(23);
     // Experimental tools must be in the listing, otherwise the guard silently skips them.
-    expect(tools.map((t) => t.name)).toEqual(expect.arrayContaining(["get_rental_yield", "list_coverage", "get_area_report"]));
+    expect(tools.map((t) => t.name)).toEqual(expect.arrayContaining(["get_rental_yield", "list_coverage", "get_primary_market_in_area", "get_area_report"]));
 
     for (const tool of tools) {
       const a = tool.annotations ?? {};

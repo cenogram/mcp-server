@@ -1,5 +1,5 @@
 {
-  "templateVersion": "2.2",
+  "templateVersion": "2.3",
   "case": "synthetic_prices",
   "responses": [
     {"data":{"id":"a9487fca-ca82-4199-8f2f-3322d2f39e8d","source_id":"SYN-Z-1","transaction_number":null,"state":"loaded","deed":{"date":"2024-03-15"},"header_mismatch":[],"objects_skipped_count":0,"representative":null,"truncated":false,"header":{"price_gross":0,"vat":null,"transaction_date":"2024-03-15","transaction_type":1,"market_type":2,"seller_type":3,"buyer_type":3},"source":{"version_date":"2026-11-01"},"property_count":1,"property_count_basis":"explicit","properties":[{"lp":1,"property_type":1,"ownership_type":1,"ownership_share":"1/1","land_area":null,"land_area_unit":null,"land_area_unit_basis":"file","land_area_m2":null,"land_area_m2_assumed":false,"property_price":0,"property_vat":null,"objects":[{"object_key":"parcel:126104_9.0053.500","kind":"parcel","registry_id":"126104_9.0053.500","parcel_number":"500","precinct_name":null,"area":100,"area_unit":"m2","area_m2":100,"land_use":null,"mpzp":[],"building_type":null,"unit_function":null,"rooms":null,"floor":null,"ancillary_area":null,"building_usable_area":null,"price":0,"vat":null,"address":null}]}],"properties_count":1,"objects_count":1},"gated_fields":[]},

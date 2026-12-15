@@ -242,6 +242,11 @@ const STREET_MIN_WORD_CHARS = 4;
 
 const ADDRESS_FILTER_MAX_CHARS = 200;
 
+// Clamped here, not in the schema: a lower max() would reject calls that work today.
+// Never trim rows after the fetch - the cursor would then skip the dropped ones.
+const LIGHT_LIST_PAGE_DEFAULT = 250;
+const LIGHT_LIST_PAGE_MAX = 300;
+
 /** Does this TERYT argument reach county precision? Mirrors the server's own reading of it. */
 function terytReachesCounty(teryt: string): boolean {
   // Several codes may be comma-separated, and the scope is only as narrow as its widest member —
@@ -261,7 +266,7 @@ Two answer shapes: the default LIGHT list (parcel id, district, centre point, he
 
 Light-list filters (not on outline calls) need a narrow scope - a bbox, a circle, a location name, or a teryt of at least 4 digits (county) - and do not name the area. minArea / maxArea (m²) = registered parcel surface.
 - street: whole-word, case- and accent-insensitive ('Górna' does not find 'Podgórna'; a fragment finds nothing). Pass the NOMINATIVE ('Karmelickiej' answers empty). An empty page is free and carries close-name suggestions - read them before concluding anything.
-- buildingNumber (needs street): exact ('12A' does not find '12a'); RCN often records compound numbers ('84/92'), so '84' will not find '84/92'. If empty, official address points are tried (still exact); if both miss, the page is empty (free) and lists the numbers held on the street.
+- buildingNumber (needs street): exact ('12A' does not find '12a'), a flat part is ignored; RCN often records compound numbers ('84/92'), so '84' will not find '84/92'. If empty, official address points are tried (still exact); if both miss, the page is empty (free) and lists the numbers held on the street.
 Most rural parcels have no street: outside towns use resolve_parcel (precinct name + parcel number); an empty street search in the countryside says nothing about the parcel. parcel_id is returned only to API-token / OAuth callers and paid or trial accounts.
 
 Coverage gaps: (1) the cadastral data is near-complete but not live (fresh splits, merges or renumbering may be missing) for EVERY entrance: a short list or no truncation marker never means every parcel; each answer has a corpus_coverage block (null for bbox/circle/polygon). (2) bbox, circle and polygon miss the few parcels whose outline has an unreadable coordinate system; teryt/location list those with no location. A returned parcel is real; never read an empty or short answer as proof the land is not there.
@@ -305,13 +310,13 @@ Refused: area over ${PARCEL_AREA_MAX_KM2} km², radius over ${PARCEL_RADIUS_MAX_
       `Street name in the NOMINATIVE (min ${STREET_MIN_WORD_CHARS} letters or digits). Light list, narrow scope (teryt of at least ${ADDRESS_FILTER_MIN_TERYT_DIGITS} digits).`,
     ),
     buildingNumber: z.string().max(ADDRESS_FILTER_MAX_CHARS).optional().describe(
-      "Building number, exact; needs street. If nothing is found, drop the number and read the numbers off the street's rows.",
+      "Building number, exact (a flat part is ignored); needs street. If nothing is found, drop the number and read the numbers off the street's rows.",
     ),
     includeGeometry: z.boolean().optional().describe(
       "Full outlines instead of the light row (5 tokens, not 2). Requires a bbox; a polygon returns outlines anyway.",
     ),
     limit: z.number().min(1).max(1000).optional().describe(
-      "Max parcels. Light list: up to 1000, default 250. Outlines: up to 100, default 50.",
+      "Light list: up to 300 per page (more is capped), default 250. Outlines: up to 100, default 50.",
     ),
     cursor: z.string().max(500).optional().describe(
       "Cursor from the previous light-list answer for the next page; pass it back unchanged. Not for outline calls.",
@@ -439,7 +444,7 @@ Refused: area over ${PARCEL_AREA_MAX_KM2} km², radius over ${PARCEL_RADIUS_MAX_
           maxArea: params.maxArea,
           street,
           buildingNumber,
-          limit: params.limit,
+          limit: Math.min(params.limit ?? LIGHT_LIST_PAGE_DEFAULT, LIGHT_LIST_PAGE_MAX),
           cursor: params.cursor,
         },
         apiKey,
@@ -458,7 +463,11 @@ Refused: area over ${PARCEL_AREA_MAX_KM2} km², radius over ${PARCEL_RADIUS_MAX_
           : `, street "${sanitizeInput(street, ADDRESS_FILTER_MAX_CHARS)}" no. ${sanitizeInput(buildingNumber, ADDRESS_FILTER_MAX_CHARS)}`;
       // The surface range names what an empty answer was about; a list of rows already shows its parcels.
       const areaRange = data.data.length === 0 ? parcelAreaRangeLabel(params.minArea, params.maxArea) : "";
-      return textResponse(formatParcelList(data, area + address + areaRange, (creditInfo?.refunded ?? 0) > 0) + formatCreditFooter(creditInfo));
+      // A clamp is never silent: without this line a short page reads as the caller's whole request.
+      const capNote = (params.limit ?? 0) > LIGHT_LIST_PAGE_MAX
+        ? `\n\nlimit capped at ${LIGHT_LIST_PAGE_MAX} parcels per page to keep the answer small; each further page is a separate billed call.`
+        : "";
+      return textResponse(formatParcelList(data, area + address + areaRange, (creditInfo?.refunded ?? 0) > 0) + capNote + formatCreditFooter(creditInfo));
     }),
 );
 

@@ -267,6 +267,8 @@ export interface SpatialAreaParams {
   longitude?: number;
   radiusKm?: number;
   areaBucket?: string;
+  /** Sent only when given; the spread takes secondary (default) or primary, the yield secondary. */
+  marketType?: string;
 }
 
 export interface SpatialAreaLocation {
@@ -329,6 +331,7 @@ function spatialBody(p: SpatialAreaParams): Record<string, unknown> {
   if (p.longitude != null) body.longitude = p.longitude;
   if (p.radiusKm != null) body.radiusKm = p.radiusKm;
   if (p.areaBucket) body.areaBucket = p.areaBucket;
+  if (p.marketType) body.marketType = p.marketType;
   return body;
 }
 

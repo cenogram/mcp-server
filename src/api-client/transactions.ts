@@ -81,6 +81,9 @@ export interface Transaction {
   area_basis?: "unit" | "building" | "oversized" | null;
   parcel_id: string | null;
   parcel_number: string | null;
+  // Where parcel_id comes from (open enum): 'rcn' deed, 'rcn_note' RCN record note, 'location' an inferred parcel
+  // (not in the deed), 'none'. Absent on an older API.
+  parcel_source?: string | null;
   // mpzp_designation = main parcel; mpzp_designations = union over all parcels of the
   // transaction, i.e. what the mpzpDesignation filter matches on. Either may be absent/null.
   mpzp_designation?: string | null;
@@ -172,6 +175,8 @@ export interface TransactionsSummary {
   // Market deeds behind median_price_m2, and its basis. Optional: an older API may not send them.
   n_market?: number;
   calculation?: MarketCalculation;
+  // First and last deed date behind median_price_m2. Optional: an older API does not send it.
+  median_period?: { from: string | null; to: string | null };
   // Trailing-window median (set only when medianWindowMonths was requested). NUMERIC → string;
   // median_price_m2_window is null when the window has too few rows (n<5), median_window still carries
   // the bounds + n. Both OPTIONAL so an older API without them renders the all-time median unchanged.

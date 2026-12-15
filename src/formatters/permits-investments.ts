@@ -1,5 +1,7 @@
 import type {
   PermitsAreaResponse, DeveloperInvestmentsResponse, DeveloperInvestmentRow, DeveloperKindCounts,
+  DeveloperPriceChange, DeveloperPriceChangeWindow, DeveloperUnitMix,
+  PrimaryMarketAreaResponse, PrimaryMarketProject,
 } from "../api-client.js";
 import { finiteOrNull } from "./shared.js";
 import { permitCells } from "./parcel-surroundings.js";
@@ -19,7 +21,7 @@ function permitsAreaCategoryLabel(code: string | null | undefined, label?: strin
   return PERMITS_AREA_CATEGORY_LABELS[code] ?? code;
 }
 
-function plural(n: number, word: string): string {
+export function plural(n: number, word: string): string {
   return `${n.toLocaleString("en-US")} ${word}${n === 1 ? "" : "s"}`;
 }
 
@@ -48,7 +50,7 @@ const PERMITS_AREA_LOCKED_MESSAGE =
 const PERMITS_AREA_FALLBACK_NOTE =
   "Cases are building permits with an issued decision and notifications accepted without objection, registered since 2016 and matched through the parcel geometry we hold; pending cases and the outcome of a decision are not part of the data, so a short or empty list is never a statement that nothing is being built.";
 
-function dayOf(v: unknown): string | null {
+export function dayOf(v: unknown): string | null {
   return typeof v === "string" && v ? (v.split("T")[0] ?? null) : null;
 }
 
@@ -153,19 +155,31 @@ export function formatPermitsInArea(res: PermitsAreaResponse, opts: { continued?
 // ── Developer investments in an area (collection) ──────────────────
 
 // Defensive branch for a locked-response shape we do not expect.
-const DEVELOPER_INVESTMENTS_LOCKED_MESSAGE =
+export const DEVELOPER_INVESTMENTS_LOCKED_MESSAGE =
   "Developer-investment data was not returned: this caller is not entitled to it (it is available to API-key and OAuth callers and to accounts on a paid plan or an active trial). Nothing was charged.";
 
-const DEVELOPER_INVESTMENTS_MALFORMED_MESSAGE =
+export const DEVELOPER_INVESTMENTS_MALFORMED_MESSAGE =
   "The developer-investments service returned a response this tool could not read, so nothing can be said about the area. Try again later.";
 
-// Always the last line: a result is never printed without it, and the order is no ranking.
+// A result is never printed without it, and the order is no ranking.
 const DEVELOPER_INVESTMENTS_CLOSING =
   "Prices are asking prices from developers' price lists, not transaction prices; the order of the list is not a ranking or an assessment of developers.";
 
+// Printed once under the table, only when a row shows the thing it explains.
+const DEVELOPER_CHANGE_NOTE =
+  "Change of the median = the investment's median asking PLN/m² on the two days shown. It is the change of the median offer, not a price cut on the same flats (units sell, appear and are reclassified in between), and is computed from our history of price lists.";
+const DEVELOPER_FIRST_PRICE_LIST_NOTE =
+  "First price list = the earliest day in our history of price lists (it starts on 2026-04-01), not the day sales started.";
+const DEVELOPER_MIX_NOTE =
+  "Unit mix = units per floor-area bucket (a median is shown only when enough units are priced); a derived area is worked out by us, and units with an unknown area are in no bucket.";
+
+// The last line of a non-empty list: how to reach the units of one investment.
+const DEVELOPER_UNITS_HINT =
+  "Units of one investment from this list: list_developer_investments(investmentId=N, units=true), N = its investment_id.";
+
 // Names come from third-party price lists: one line, no table, link or emphasis characters, bounded length.
 // keepParens is for our own prose (area note): without [ ] a "(...)" cannot form a link.
-function devText(v: unknown, max = 80, keepParens = false): string | null {
+export function devText(v: unknown, max = 80, keepParens = false): string | null {
   if (typeof v !== "string") return null;
   const s = v.replace(keepParens ? /[|<>[\]*_`]/g : /[|<>[\]()*_`]/g, " ").replace(/\s+/g, " ").trim().slice(0, max).trim();
   return s === "" ? null : s;
@@ -180,7 +194,7 @@ function devAddresses(n: number, adjective = ""): string {
 // Bucket keys carry < and >, which devText strips from free text.
 const DEVELOPER_AREA_BUCKET_LABELS: Record<string, string> = { "<40": "under 40", ">80": "over 80" };
 
-function plnWhole(n: number): string {
+export function plnWhole(n: number): string {
   return Math.round(n).toLocaleString("en-US");
 }
 
@@ -237,6 +251,58 @@ function devIdentity(r: DeveloperInvestmentRow): { name: string | null; brand: s
 // Only an address on our own site with the two-slug path shape is printed; any other value is dropped.
 const DEVELOPER_PAGE_URL_RE = /^https:\/\/cenogram\.pl\/deweloperzy\/[a-z0-9]+(?:-[a-z0-9]+)*\/[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
+const PRICE_CHANGE_REASON_TEXT: Record<string, string> = {
+  no_history: "no history stored yet",
+  stale_history: "stored history too old",
+  younger_than_window: "listed for less than the window",
+  no_comparable_address: "nothing comparable across the window",
+};
+
+const signedPct = (n: number): string => `${n > 0 ? "+" : ""}${n.toFixed(1)}%`;
+
+function devChangeWindow(days: number, w: DeveloperPriceChangeWindow | null | undefined, reason: unknown): string {
+  const pct = finiteOrNull(w?.pct);
+  const from = finiteOrNull(w?.from_pm2);
+  const to = finiteOrNull(w?.to_pm2);
+  const fromDate = dayOf(w?.from_date);
+  const toDate = dayOf(w?.to_date);
+  if (pct !== null && from !== null && to !== null && fromDate && toDate) {
+    const addresses = finiteOrNull(w?.n_addresses) ?? 0;
+    return `${days} days ${signedPct(pct)} (${plnWhole(from)} to ${plnWhole(to)} PLN/m², ${fromDate} to ${toDate}${addresses > 1 ? `, ${addresses} addresses` : ""})`;
+  }
+  const why = typeof reason === "string" ? PRICE_CHANGE_REASON_TEXT[reason] : undefined;
+  return `${days} days n/a${why ? ` (${why})` : ""}`;
+}
+
+// null when the row carries no price_change at all (an older service); a window with no value says why.
+function devChangeCell(c: DeveloperPriceChange | null | undefined): { text: string; hasValue: boolean } | null {
+  if (!c || typeof c !== "object") return null;
+  const d30 = devChangeWindow(30, c.d30, c.unavailable_reason?.d30);
+  const d90 = devChangeWindow(90, c.d90, c.unavailable_reason?.d90);
+  return { text: `change of the median: ${d30}; ${d90}`, hasValue: Boolean(c.d30 || c.d90) };
+}
+
+const DEVELOPER_MIX_LABELS: Record<string, string> = { "<40": "under 40 m²", "40-60": "40-60 m²", "60-80": "60-80 m²", ">=80": "80 m² and over" };
+
+function devMixCell(m: DeveloperUnitMix | null | undefined): { text: string; hasBuckets: boolean } | null {
+  if (!m || typeof m !== "object") return null;
+  const buckets = (Array.isArray(m.buckets) ? m.buckets : []).flatMap((b) => {
+    const label = DEVELOPER_MIX_LABELS[String(b?.range)];
+    const units = finiteOrNull(b?.units) ?? 0;
+    if (!label || units <= 0) return [];
+    const median = finiteOrNull(b.median_pm2);
+    const total = finiteOrNull(b.median_price_total);
+    const stats = [median !== null ? `median ${plnWhole(median)} PLN/m²` : null, total !== null ? `unit price ${plnWhole(total)} PLN` : null].filter(Boolean);
+    return [`${label}: ${units.toLocaleString("en-US")}${stats.length > 0 ? ` (${stats.join(", ")})` : ""}`];
+  });
+  const declared = finiteOrNull(m.area_source?.declared) ?? 0;
+  const derived = finiteOrNull(m.area_source?.derived) ?? 0;
+  const unknown = finiteOrNull(m.area_source?.unknown) ?? 0;
+  const sources = [declared > 0 ? `${declared.toLocaleString("en-US")} stated` : null, derived > 0 ? `${derived.toLocaleString("en-US")} derived` : null, unknown > 0 ? `${unknown.toLocaleString("en-US")} unknown` : null].filter(Boolean);
+  if (buckets.length === 0) return sources.length > 0 ? { text: "unit mix: no unit has a known area", hasBuckets: false } : null;
+  return { text: `unit mix: ${buckets.join("; ")}${sources.length > 0 ? `; areas ${sources.join(", ")}` : ""}`, hasBuckets: true };
+}
+
 function devRow(r: DeveloperInvestmentRow): string {
   const cells: string[] = [];
   const { name, brand, companies } = devIdentity(r);
@@ -255,10 +321,18 @@ function devRow(r: DeveloperInvestmentRow): string {
   else if (range) cells.push(`${range} PLN/m² (no median: too few priced units)`);
   else cells.push("no price per m² stated");
 
+  const change = devChangeCell(r.price_change);
+  if (change) cells.push(change.text);
+  const mix = devMixCell(r.unit_mix);
+  if (mix) cells.push(mix.text);
+
   const first = dayOf(r.first_seen);
   const last = dayOf(r.last_seen);
-  if (first && last) cells.push(`in price lists ${first} to ${last}`);
-  else if (last) cells.push(`last seen ${last}`);
+  if (first && last) {
+    cells.push(r.first_seen_source === "price_list" ? `first price list ${first}, latest ${last}`
+      : r.first_seen_source === "registry" ? `registered ${first} (not a price-list day), latest price list ${last}`
+        : `in price lists ${first} to ${last}`);
+  } else if (last) cells.push(`last seen ${last}`);
 
   const inArea = finiteOrNull(r.addresses_in_area);
   const total = finiteOrNull(r.addresses_total);
@@ -333,6 +407,12 @@ export function formatDeveloperInvestments(res: DeveloperInvestmentsResponse, op
     const priceRange = devRange(s.price_min, s.price_max);
     if (priceRange) parts.push(`unit prices ${priceRange} PLN`);
     lines.push(`Prices: ${parts.join("; ")}.`);
+    const trend = (["d30", "d90"] as const).flatMap((k) => {
+      const w = s.price_change?.[k];
+      const pct = finiteOrNull(w?.median_pct);
+      return pct === null ? [] : [`${k === "d30" ? 30 : 90} days ${signedPct(pct)} (${plural(finiteOrNull(w?.n_investments) ?? 0, "investment")} with a history)`];
+    });
+    if (trend.length > 0) lines.push(`Change of the median asking PLN/m² per investment, median across the area: ${trend.join("; ")}.`);
     const withArea = finiteOrNull(s.area_mix?.n_units_with_area) ?? 0;
     const buckets = Object.entries(s.area_mix?.buckets ?? {})
       .filter(([, n]) => (finiteOrNull(n) ?? 0) > 0)
@@ -356,6 +436,12 @@ export function formatDeveloperInvestments(res: DeveloperInvestmentsResponse, op
   } else {
     lines.push("", `Investments, ${circle ? "nearest first" : "most units first"}${opts.continued ? " (next page)" : ""}:`);
     data.forEach((r, i) => lines.push(`${i + 1}. ${devRow(r)}`));
+    const notes = [
+      data.some((r) => devChangeCell(r.price_change)?.hasValue) ? DEVELOPER_CHANGE_NOTE : null,
+      data.some((r) => r.first_seen_source === "price_list" && dayOf(r.first_seen) && dayOf(r.last_seen)) ? DEVELOPER_FIRST_PRICE_LIST_NOTE : null,
+      data.some((r) => devMixCell(r.unit_mix)?.hasBuckets) ? DEVELOPER_MIX_NOTE : null,
+    ].filter((n): n is string => n !== null);
+    if (notes.length > 0) lines.push("", ...notes);
     const unidentified = devUnidentifiedLine(data);
     if (unidentified) lines.push("", unidentified);
     if (res.pagination?.has_more === true) {
@@ -380,5 +466,138 @@ export function formatDeveloperInvestments(res: DeveloperInvestmentsResponse, op
   }
 
   lines.push("", DEVELOPER_INVESTMENTS_CLOSING);
+  if (data.length > 0) lines.push(DEVELOPER_UNITS_HINT);
+  return lines.join("\n");
+}
+
+// ── Primary-market sales deeds within a radius (grouped by parcel) ──
+
+// Defensive branch for a locked-response shape we do not expect.
+const PRIMARY_MARKET_LOCKED_MESSAGE =
+  "Primary-market data for an area was not returned: this caller is not entitled to it (it is available to API-key and OAuth callers and to accounts on a paid plan or an active trial). Nothing was charged.";
+
+const PRIMARY_MARKET_MALFORMED_MESSAGE =
+  "The primary-market service returned a response this tool could not read, so nothing can be said about the area. Try again later.";
+
+// Used only if the service omits its own note, so a result is never printed without a disclaimer.
+const PRIMARY_MARKET_FALLBACK_NOTE =
+  "Figures are registered sales deeds of residential units, not units and not unsold supply. Only deeds the register marked as primary market count as such, so a low count can mean missing marks, and the latest months are under-counted because the register lags.";
+
+// Cadastral codes only: the code alphabet, so free text cannot ride along (devText would strip the underscore).
+function parcelIdText(v: unknown): string | null {
+  return typeof v === "string" && /^[0-9A-Za-z_./-]{1,40}$/.test(v) ? v : null;
+}
+
+function countyCodeText(v: unknown): string | null {
+  return typeof v === "string" && /^[0-9A-Za-z_]{1,10}$/.test(v) ? v : null;
+}
+
+// A median is shown only for the full and low_sample bands; anything else says why it is missing.
+function primaryMedianText(median: unknown, nPriced: number, band: unknown): string {
+  const m = finiteOrNull(median);
+  if (m != null && (band === "full" || band === "low_sample")) {
+    return `median ${plnWhole(m)} PLN/m² (${plural(nPriced, "priced deed")}${band === "low_sample" ? ", low sample" : ""})`;
+  }
+  return nPriced > 0
+    ? `no median: only ${plural(nPriced, "priced deed")}, too few for a median`
+    : "no median: no deed with a usable price";
+}
+
+function cleanTexts(values: unknown, max: number, each: number): string[] {
+  if (!Array.isArray(values)) return [];
+  return values.map((v) => devText(v, each)).filter((v): v is string => v !== null).slice(0, max);
+}
+
+function primaryProjectRow(p: PrimaryMarketProject): string {
+  const cells: string[] = [];
+  const id = parcelIdText(p.parcel_id);
+  const number = devText(p.parcel_number, 20);
+  cells.push(`parcel ${id ?? "(id not readable)"}${number ? ` (parcel no. ${number})` : ""}`);
+  const streets = cleanTexts(p.streets, 10, 60);
+  if (streets.length > 0) cells.push(`streets: ${streets.join(", ")}`);
+  const buildings = cleanTexts(p.building_numbers, 10, 20);
+  if (buildings.length > 0) cells.push(`building numbers: ${buildings.join(", ")}`);
+  const first = dayOf(p.first_date);
+  const last = dayOf(p.last_date);
+  const span = first && last ? (first === last ? ` on ${first}` : `, ${first} to ${last}`) : "";
+  cells.push(`${plural(finiteOrNull(p.deed_count) ?? 0, "primary deed")}${span}`);
+  const area = finiteOrNull(p.median_usable_area_m2);
+  const median = primaryMedianText(p.median_price_per_m2, finiteOrNull(p.n_priced) ?? 0, p.band);
+  cells.push(area != null && finiteOrNull(p.median_price_per_m2) != null ? `${median}, median area ${area.toLocaleString("en-US")} m²` : median);
+  const dist = permitDistanceCell(p.distance_m);
+  if (dist) cells.push(`${dist} to the nearest deed`);
+  return cells.join(" | ");
+}
+
+function primaryFreshnessLine(res: PrimaryMarketAreaResponse): string {
+  const rows = Array.isArray(res.freshness) ? res.freshness : [];
+  const known = res.freshness_state === "known" || (res.freshness_state == null && rows.length > 0);
+  const parts = known
+    ? rows.map((f) => {
+        const code = countyCodeText(f?.county_code);
+        const day = dayOf(f?.as_of);
+        return code && day ? `${code}: ${day}${f.stale === true ? " (stale: recent months are probably missing)" : ""}` : null;
+      }).filter((v): v is string => v !== null)
+    : [];
+  if (parts.length === 0) {
+    return "Freshness: unknown. No county could be determined for this circle, or we hold no deed date for it, so a short or empty result is not evidence of a quiet market.";
+  }
+  return `Freshness, newest unit deed on file per county (any unit kind): ${parts.join("; ")}.`;
+}
+
+export function formatPrimaryMarketInArea(res: PrimaryMarketAreaResponse): string {
+  if (res?.locked === true) return PRIMARY_MARKET_LOCKED_MESSAGE;
+  // A malformed body must not read as "no sales": say that the answer is unreadable instead.
+  if (!res?.window || !res.previous_window || !res.query || !Array.isArray(res.projects)) return PRIMARY_MARKET_MALFORMED_MESSAGE;
+
+  const { query: q, window: w, previous_window: prev } = res;
+  const denominator = finiteOrNull(res.unit_deeds_in_radius);
+  const lines: string[] = [
+    `Primary-market sales deeds of residential units within ${q.radius_km} km of ${q.lat}, ${q.lng}: current window ${w.from} to ${w.to} (${q.months} months), previous window ${prev.from} to ${prev.to}. Counts are registered deeds, not units sold and not unsold supply.`,
+  ];
+
+  if (denominator === 0) {
+    lines.push(
+      "",
+      "Residential-unit deeds we hold in this circle across both windows, whatever their market mark: 0. We hold no residential-unit deed in this circle in either window; that does not prove nothing was sold. Try a longer `months`, a different centre point or a larger radiusKm (max 3).",
+    );
+  } else {
+    const current = finiteOrNull(w.deed_count) ?? 0;
+    const unknown = finiteOrNull(res.unknown_market_deed_count);
+    lines.push(
+      "",
+      `Primary market, current window: ${plural(current, "deed")}; previous window: ${plural(finiteOrNull(prev.deed_count) ?? 0, "deed")}. The register lags by months, so the current window is under-counted next to the previous one: do not read the difference as a trend without the freshness below.`,
+    );
+    if (unknown != null) {
+      lines.push(`Deeds with no market mark in the current window (neither primary nor secondary in the register): ${unknown.toLocaleString("en-US")}. Read them next to the primary count: a low primary count can mean missing marks, not missing sales.`);
+    }
+    if (denominator != null) {
+      lines.push(`Residential-unit deeds we hold in this circle across both windows, whatever their market mark: ${denominator.toLocaleString("en-US")}.`);
+    }
+    lines.push(`Price, primary deeds in the current window (market-priced deeds only): ${primaryMedianText(w.median_price_per_m2, finiteOrNull(w.n_priced) ?? 0, w.band)}.`);
+
+    const projects = res.projects;
+    if (current === 0) {
+      lines.push("", "No primary-market deed in the current window. That is not a statement that nothing was sold: see the unmarked count above and the freshness below.");
+    } else if (projects.length === 0) {
+      lines.push("", "No project is listed for the current window; its primary-market deeds are counted below as other.");
+    } else {
+      lines.push(
+        "",
+        `Projects, one per parcel, most deeds first${res.truncated === true ? ` (${projects.length} listed, more parcels qualified: use a smaller radiusKm or move the centre point to see the rest)` : ""}. A development on several parcels appears as several projects; ~N m is the distance from the centre to the parcel's nearest primary deed in the current window, not to the whole development.`,
+      );
+      projects.forEach((p, i) => lines.push(`${i + 1}. ${primaryProjectRow(p)}`));
+    }
+    const other = finiteOrNull(res.other_deed_count);
+    if (other != null && current > 0) {
+      lines.push("", `Primary-market deeds not in a listed project: ${other.toLocaleString("en-US")} (deeds on parcels not listed as a project, deeds without a parcel${res.truncated === true ? ", parcels beyond those listed" : ""}).`);
+    }
+  }
+
+  lines.push("", primaryFreshnessLine(res));
+  const asOf = dayOf(res.data_as_of);
+  if (asOf) lines.push(`Data current as of ${asOf}.`);
+  const note = typeof res.note === "string" && res.note.trim() ? res.note.trim() : PRIMARY_MARKET_FALLBACK_NOTE;
+  lines.push("", `Note: ${note}`);
   return lines.join("\n");
 }

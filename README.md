@@ -45,6 +45,8 @@ claude mcp add cenogram https://mcp.cenogram.pl/mcp \
   -t http -H "Authorization: Bearer YOUR_API_KEY"
 ```
 
+Replace `YOUR_API_KEY` with your full key (starts with `cngrm_`), keep the `Bearer ` prefix and the example's syntax; do not add extra quotes around the key itself.
+
 </details>
 
 <details>
@@ -330,7 +332,7 @@ a truncated answer as the parcel list of the area.
 
 **A location returns 0 results** - The name may not be an administrative unit. Districts and neighbourhoods are two different things: "Mokotow" is a district and works, "Sluzew" is a neighbourhood inside it and does not. Use `list_locations(search="...")` to find valid names, or search by radius (`search_by_area`) for anything smaller than a district.
 
-**401 Unauthorized (HTTP mode)** - The server accepts either an API key (`Authorization: Bearer cngrm_...`, with the `Bearer` prefix and the full key, not just the prefix) or an OAuth access token from a client that completed the OAuth sign-in. A missing token, or one in an unrecognised format, gets a 401 whose body links to [cenogram.pl/api](https://cenogram.pl/api?src=mcpstdio), where you get a key. A client with neither a key nor an OAuth login (Codex CLI, for example) gets 401 on every request - see its setup above.
+**401 Unauthorized (HTTP mode)** - The server accepts either an API key (`Authorization: Bearer cngrm_...`, with the `Bearer` prefix and the full key, not just the prefix) or an OAuth access token from a client that completed the OAuth sign-in. A missing token, or one in an unrecognised format, gets a 401 whose body links to [cenogram.pl/mcp](https://cenogram.pl/mcp?src=mcp401), where you get a key. For common mistakes, such as a placeholder left in place of the key, quotes around the key or `Bearer` written twice, the body also says what to fix. A client with neither a key nor an OAuth login (Codex CLI, for example) gets 401 on every request - see its setup above.
 
 **402 Payment Required** - The account is out of tokens. On a free account the response says the date from which the balance is back at its weekly 50; the key and the connection stay valid until then. A paid plan lifts the limit - see [cenogram.pl/api](https://cenogram.pl/api?src=mcpstdio#cennik).
 

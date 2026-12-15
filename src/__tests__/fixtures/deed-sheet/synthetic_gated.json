@@ -1,5 +1,5 @@
 {
-  "templateVersion": "2.2",
+  "templateVersion": "2.3",
   "case": "synthetic_gated",
   "description": "Columns hidden by the account gate carry the marker in every row, also a numeric one (Transakcje: signature and its count; Obiekty: object id). The set is illustrative: the real one comes from gated_fields.",
   "gatedColumns": ["tx.deed_signature","tx.same_signature_count","obj.id"],

@@ -2,9 +2,12 @@
 // Only the success case of a tool runs over both transports: the code path is the same and stdio doubles the time.
 import { SQUARE_POLYGON } from "./compact-fixtures.js";
 import { SAMPLE_REPORT_ID } from "./area-report-sample.js";
+import { UNIT_ID_MOVED } from "./developer-units-sample.js";
 import {
-  BUSY_LAT, DISABLED_LAT, DISABLED_TERYT, EMPTY_TERYT, FAILED_LAT, FULL_REPORT_PARCEL, HUGE, LOCKED_TERYT, MISSING_INVESTMENT, MISSING_PARCEL, NEXT_CURSOR, NO_DATA_LAT,
-  NO_PARCELS_LAT, PENDING_LAT, REPEAT_REPORT_ID, SPARSE_REPORT_PARCEL, STALE_TERYT, TIMEOUT_LAT, TIMEOUT_TERYT, UNKNOWN_PLACE,
+  BUSY_LAT, DISABLED_INVESTMENT, DISABLED_LAT, DISABLED_TERYT, EMPTY_TERYT, FAILED_LAT, FULL_REPORT_PARCEL, HUGE, LOCKED_INVESTMENT, LOCKED_TERYT, MISSING_INVESTMENT, MISSING_PARCEL, MISSING_UNIT,
+  NEXT_CURSOR, NO_DATA_LAT, TIMEOUT_INVESTMENT, WITHDRAWN_UNIT,
+  LOCKED_LAT, NO_PARCELS_LAT, PENDING_LAT, QUIET_LAT, REPEAT_REPORT_ID, SCATTERED_LAT, SPARSE_REPORT_PARCEL, STALE_TERYT, TIMEOUT_LAT,
+  TIMEOUT_TERYT, UNKNOWN_PLACE,
 } from "./tool-reply-bodies.js";
 
 export type Channel = "http" | "stdio";
@@ -159,7 +162,8 @@ export const FLAGGED_TOOL_CASES: ToolReplyCase[] = [
     ["area-disabled", circle(DISABLED_LAT)],
     ["area-504", circle(TIMEOUT_LAT)],
     ["incomplete-circle", { latitude: 50.06, longitude: 19.95 }],
-    ["area-primary-market", { polygon: SQUARE_POLYGON, marketType: "primary" }],
+    ["area-primary-market", { polygon: SQUARE_POLYGON, marketType: "primary", areaBucket: "35-45" }],
+    ["area-all-market", { polygon: SQUARE_POLYGON, marketType: "all" }],
     ["area-band-by-code", { location: "Warszawa", areaBucket: "35-45" }],
     ["no-location", {}],
   ]),
@@ -197,6 +201,36 @@ export const FLAGGED_TOOL_CASES: ToolReplyCase[] = [
     ["radius-with-name", { location: "Kraków", radiusKm: 2 }],
     ["lat-without-lng", { lat: 50.06 }],
     ["unknown-location", { location: UNKNOWN_PLACE }],
+    ["units", { investmentId: 41, units: true }],
+    ["units-page-2", { investmentId: 41, units: true, page: 2, limit: 2 }],
+    ["units-beyond-last", { investmentId: 41, units: true, page: 9 }],
+    ["units-with-area", { investmentId: 41, units: true, teryt: "1261" }],
+    ["unit-series", { investmentId: 41, unitId: UNIT_ID_MOVED }],
+    ["unit-withdrawn", { investmentId: 41, unitId: WITHDRAWN_UNIT }],
+    ["units-locked", { investmentId: LOCKED_INVESTMENT, units: true }],
+    ["units-disabled", { investmentId: DISABLED_INVESTMENT, units: true }],
+    ["units-504", { investmentId: TIMEOUT_INVESTMENT, units: true }],
+    ["units-investment-not-found", { investmentId: MISSING_INVESTMENT, units: true }],
+    ["unit-not-found", { investmentId: 41, unitId: MISSING_UNIT }],
+    ["units-without-investment", { units: true }],
+    ["unit-without-investment", { unitId: UNIT_ID_MOVED }],
+    ["units-and-unit", { investmentId: 41, units: true, unitId: UNIT_ID_MOVED }],
+    ["units-with-cursor", { investmentId: 41, units: true, cursor: NEXT_CURSOR }],
+    ["page-without-units", { location: "Kraków", page: 2 }],
+    ["limit-over-50-without-units", { location: "Kraków", limit: 80 }],
+  ]),
+  ...cases("get_primary_market_in_area", [
+    ["success", PERMIT_POINT],
+    ["window-and-radius", { ...PERMIT_POINT, radiusKm: 0.5, months: 6 }],
+    ["no-data", { lat: NO_DATA_LAT, lng: PERMIT_POINT.lng }],
+    ["quiet", { lat: QUIET_LAT, lng: PERMIT_POINT.lng }],
+    ["scattered", { lat: SCATTERED_LAT, lng: PERMIT_POINT.lng }],
+    ["locked", { lat: LOCKED_LAT, lng: PERMIT_POINT.lng }],
+    ["disabled", { lat: DISABLED_LAT, lng: PERMIT_POINT.lng }],
+    ["504", { lat: TIMEOUT_LAT, lng: PERMIT_POINT.lng }],
+    ["radius-over-3", { ...PERMIT_POINT, radiusKm: 4 }],
+    ["months-under-3", { ...PERMIT_POINT, months: 2 }],
+    ["months-fraction", { ...PERMIT_POINT, months: 6.5 }],
   ]),
   ...cases("get_area_report", [
     ["success", { polygon: SQUARE_POLYGON }],

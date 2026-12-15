@@ -35,6 +35,7 @@ import { formatStreetList } from "../formatters.js";
 import { summaryWindowMonths } from "../tools.js";
 import { radiusKmToBbox } from "../mappings.js";
 import { NON_READ_ONLY_TOOLS } from "./read-only-exceptions.js";
+import { UNIT_ID_MOVED, unitDetail, unitsPage } from "./fixtures/developer-units-sample.js";
 
 // ── Mock api-client (replaces entire module, including module-level API_KEY) ──
 
@@ -65,6 +66,8 @@ const mockGetValuation = vi.fn();
 const mockGetLandValuation = vi.fn();
 const mockGetPermitsInArea = vi.fn();
 const mockGetDeveloperInvestments = vi.fn();
+const mockGetDeveloperInvestmentUnits = vi.fn();
+const mockGetDeveloperInvestmentUnit = vi.fn();
 const mockGetBuildingBreakdown = vi.fn();
 const mockGetTransactionFlood = vi.fn();
 const mockGetTransactionHeritage = vi.fn();
@@ -123,6 +126,8 @@ vi.mock("../api-client.js", async () => {
   getLandValuation: (...args: unknown[]) => mockGetLandValuation(...args),
   getPermitsInArea: (...args: unknown[]) => mockGetPermitsInArea(...args),
   getDeveloperInvestments: (...args: unknown[]) => mockGetDeveloperInvestments(...args),
+  getDeveloperInvestmentUnits: (...args: unknown[]) => mockGetDeveloperInvestmentUnits(...args),
+  getDeveloperInvestmentUnit: (...args: unknown[]) => mockGetDeveloperInvestmentUnit(...args),
   getBuildingBreakdown: (...args: unknown[]) => mockGetBuildingBreakdown(...args),
   getTransactionFlood: (...args: unknown[]) => mockGetTransactionFlood(...args),
   getTransactionHeritage: (...args: unknown[]) => mockGetTransactionHeritage(...args),
@@ -511,7 +516,7 @@ describe("tool discovery", () => {
   it("does NOT register the optional tools by default", async () => {
     const { tools } = await client.listTools();
     const names = tools.map((t) => t.name);
-    for (const gated of ["get_rental_yield", "list_rental_yield_locations", "get_price_spread", "list_price_spread_locations", "get_flood_risk", "list_flood_risk_locations", "list_coverage", "list_developer_investments", "get_area_report"]) {
+    for (const gated of ["get_rental_yield", "list_rental_yield_locations", "get_price_spread", "list_price_spread_locations", "get_flood_risk", "list_flood_risk_locations", "list_coverage", "list_developer_investments", "get_primary_market_in_area", "get_area_report"]) {
       expect(names, `${gated} should be gated off`).not.toContain(gated);
     }
   });
@@ -520,8 +525,8 @@ describe("tool discovery", () => {
     // Consistency guard: the instructions line and the tool registration read the SAME flag.
     // Flag off → neither the workflow line nor the tools should appear.
     const instructions = client.getInstructions() ?? "";
-    expect(instructions).not.toContain("Rental yield:");
-    expect(instructions).not.toContain("Price spread:");
+    expect(instructions).not.toContain("get_rental_yield");
+    expect(instructions).not.toContain("get_price_spread");
     expect(instructions).not.toContain("get_area_report");
   });
 });
@@ -3873,7 +3878,7 @@ describe("format parameter on the search tools", () => {
     const explicit = await runCase(c, { format: "compact" });
 
     expect(omitted).toBe(explicit);
-    expect(omitted).toContain('Compact rows ([…] = computed or approximated value). format="full" adds plan designation, building, deed and hazard details.');
+    expect(omitted).toContain('Compact rows ([…] = computed, approximated or inferred value). format="full" adds plan designation, building, deed and hazard details.');
     expect(omitted).toMatch(/^1\. \d{4}-\d{2}-\d{2} \| /m);
     expect(omitted).toContain("id: 5c0ffee0-");
     expect(omitted).not.toContain("Plan designation");
@@ -4085,9 +4090,9 @@ describe("optional tools (flag on)", () => {
     else process.env.CENOGRAM_EXPERIMENTAL_TOOLS = prevFlag;
   });
 
-  it("lists 22 tools including the 7 optional ones; the retired catalogs and parcel layers are hidden, not gone", async () => {
+  it("lists 23 tools including the 8 optional ones; the retired catalogs and parcel layers are hidden, not gone", async () => {
     const { tools } = await client.listTools();
-    expect(tools).toHaveLength(22);
+    expect(tools).toHaveLength(23);
     const names = tools.map((t) => t.name);
     expect(names).toEqual(expect.arrayContaining([
       "get_rental_yield",
@@ -4096,6 +4101,7 @@ describe("optional tools (flag on)", () => {
       "get_flood_risk",
       "list_coverage",
       "list_developer_investments",
+      "get_primary_market_in_area",
       "get_area_report",
     ]));
     for (const retired of ["list_rental_yield_locations", "list_price_spread_locations", "list_flood_risk_locations", "get_parcel_mpzp", "get_parcel_land_class"]) {
@@ -4106,8 +4112,8 @@ describe("optional tools (flag on)", () => {
   it("instructions surface the rental-yield workflow when the tools are registered (cross-check)", () => {
     // Same flag drives both the instructions line and the registration — flag on → both present.
     const instructions = client.getInstructions() ?? "";
-    expect(instructions).toContain("Rental yield:");
-    expect(instructions).toContain("Price spread:");
+    expect(instructions).toContain("get_rental_yield");
+    expect(instructions).toContain("get_price_spread");
     expect(instructions).toContain("get_area_report ≤50 km²");
   });
 
@@ -4387,7 +4393,7 @@ describe("get_price_spread / get_rental_yield by area", () => {
     [{ polygon, latitude: 52.2 }, "not both"],
     [{ latitude: 52.2, longitude: 21.0 }, "latitude, longitude and radiusKm together"],
     [{ polygon, areaBucket: "30-40" }, "0-35, 35-45"],
-    [{ polygon, marketType: "primary" }, "secondary market only"],
+    [{ polygon, marketType: "all" }, "secondary (default) or primary"],
     [{ location: "Warszawa", areaBucket: "35-45" }, "applies to an area only"],
   ])("pre-flight refuses %j before any paid call", async (args, needle) => {
     const result = await client.callTool({ name: "get_price_spread", arguments: args });
@@ -4401,6 +4407,22 @@ describe("get_price_spread / get_rental_yield by area", () => {
     mockGetPriceSpreadSpatial.mockResolvedValueOnce(withCredits(spreadArea));
     const result = await client.callTool({ name: "get_price_spread", arguments: { polygon, marketType: "secondary" } });
     expect(result.isError).toBeFalsy();
+  });
+
+  it("sends marketType=primary with an area and labels the segment from the reply", async () => {
+    const primaryArea = {
+      ...spreadArea,
+      segment: { ...spreadArea.segment, market_type: "primary" },
+      quality: { ...quality, notes: [...quality.notes, "transactions are primary-market apartment deeds with a price, including deeds with a small share of common parts, priced as the whole unit"] },
+    };
+    mockGetPriceSpreadSpatial.mockResolvedValueOnce(withCredits(primaryArea));
+    const result = await client.callTool({ name: "get_price_spread", arguments: { polygon, marketType: "primary", areaBucket: "35-45" } });
+    expect(result.isError).toBeFalsy();
+    expect(mockGetPriceSpreadSpatial).toHaveBeenCalledWith(expect.objectContaining({ polygon, marketType: "primary", areaBucket: "35-45" }), expect.any(String));
+    const text = getTextContent(result);
+    expect(text).toContain("primary-market apartments, 35-45 m²");
+    expect(text).not.toContain("secondary-market apartments");
+    expect(text).toContain("small share of common parts");
   });
 
   it("a by-code band with location still goes to the GET route", async () => {
@@ -4640,6 +4662,107 @@ describe("list_developer_investments", () => {
     expect(mockGetDeveloperInvestments).not.toHaveBeenCalled();
   });
 
+  it("refuses a unit read that is not well formed before calling the service, with a ready example", async () => {
+    const cases: Array<[Record<string, unknown>, string]> = [
+      [{ units: true }, "units=true needs investmentId"],
+      [{ unitId: "WyJkcy0x" }, "unitId needs investmentId"],
+      [{ investmentId: 41, units: true, unitId: "WyJkcy0x" }, "Pick one"],
+      [{ investmentId: 41, units: true, cursor: "abc" }, "cursor pages the investment list"],
+      [{ investmentId: 41, unitId: "WyJkcy0x", cursor: "abc" }, "cursor pages the investment list"],
+      [{ location: "Kraków", page: 2 }, "page is for the unit list"],
+      [{ investmentId: 41, unitId: "WyJkcy0x", page: 2 }, "page is for the unit list"],
+      [{ location: "Kraków", limit: 51 }, "limit above 50 is only for the unit list"],
+      [{ investmentId: 41, limit: 100 }, "limit above 50 is only for the unit list"],
+    ];
+    for (const [args, message] of cases) {
+      const result = await client.callTool({ name: "list_developer_investments", arguments: args });
+      const text = getTextContent(result);
+      expect(result.isError, JSON.stringify(args)).toBe(true);
+      expect(text, JSON.stringify(args)).toContain(message);
+      expect(text, JSON.stringify(args)).toContain("list_developer_investments(");
+    }
+    expect(mockGetDeveloperInvestments).not.toHaveBeenCalled();
+    expect(mockGetDeveloperInvestmentUnits).not.toHaveBeenCalled();
+    expect(mockGetDeveloperInvestmentUnit).not.toHaveBeenCalled();
+  });
+
+  it("keeps the area limit of 50 and lets the unit list take 100", async () => {
+    mockGetDeveloperInvestments.mockResolvedValueOnce(withCredits(sampleInvestments));
+    await client.callTool({ name: "list_developer_investments", arguments: { location: "Kraków", limit: 50 } });
+    expect(mockGetDeveloperInvestments).toHaveBeenCalledWith(expect.objectContaining({ limit: 50 }), "test-api-key");
+
+    mockGetDeveloperInvestmentUnits.mockResolvedValueOnce(withCredits(unitsPage()));
+    const result = await client.callTool({ name: "list_developer_investments", arguments: { investmentId: 41, units: true, limit: 100, page: 2 } });
+    expect(result.isError).toBeFalsy();
+    expect(mockGetDeveloperInvestmentUnits).toHaveBeenCalledWith({ investmentId: 41, page: 2, limit: 100 }, "test-api-key");
+  });
+
+  it("reads the units of one investment without an area and appends the credit footer", async () => {
+    mockGetDeveloperInvestmentUnits.mockResolvedValueOnce(withInfo(unitsPage(), { balance: 38, cost: 10 }));
+
+    const result = await client.callTool({ name: "list_developer_investments", arguments: { investmentId: 41, units: true } });
+    const text = getTextContent(result);
+
+    expect(mockGetDeveloperInvestmentUnits).toHaveBeenCalledWith({ investmentId: 41, page: undefined, limit: undefined }, "test-api-key");
+    expect(mockGetDeveloperInvestments).not.toHaveBeenCalled();
+    expect(text).toContain("Units on offer in Osiedle Zielone (investment_id 41)");
+    expect(text).toContain("1. unit 12 |");
+    expect(text).toContain("do not match a unit to a registered deed");
+    expect(text).toContain("API tokens: 38 left (cost 10)");
+    expect(text).not.toContain("ignored");
+  });
+
+  it("leaves out an area given with units and says so, and does not reject a blank location there", async () => {
+    mockGetDeveloperInvestmentUnits.mockResolvedValueOnce(withCredits(unitsPage()));
+    const result = await client.callTool({
+      name: "list_developer_investments",
+      arguments: { investmentId: 41, units: true, location: "  ", teryt: "1261", radiusKm: 2 },
+    });
+    const text = getTextContent(result);
+    expect(result.isError).toBeFalsy();
+    expect(text).toMatch(/^Note: teryt, radiusKm ignored - the units of one investment are read by investmentId alone\./);
+    expect(text).toContain("Units on offer in Osiedle Zielone");
+  });
+
+  it("reads the price history of one unit by investmentId and unitId", async () => {
+    mockGetDeveloperInvestmentUnit.mockResolvedValueOnce(withInfo(unitDetail(), { balance: 46, cost: 2 }));
+
+    const result = await client.callTool({ name: "list_developer_investments", arguments: { investmentId: 41, unitId: ` ${UNIT_ID_MOVED} ` } });
+    const text = getTextContent(result);
+
+    expect(mockGetDeveloperInvestmentUnit).toHaveBeenCalledWith({ investmentId: 41, unitId: UNIT_ID_MOVED }, "test-api-key");
+    expect(text).toContain("Asking-price history of unit 12");
+    expect(text).toContain("3. 2026-09-12 to now: 689,000 PLN, 12,712 PLN/m²");
+    expect(text).toContain("API tokens: 46 left (cost 2)");
+  });
+
+  it("answers a 404 of the unit routes with how to get valid ids, without reporting it", async () => {
+    mockGetDeveloperInvestmentUnits.mockRejectedValueOnce(new ApiHttpError("Investment not found", { status: 404, authMode: "api_key" }));
+    mockGetDeveloperInvestmentUnit.mockRejectedValueOnce(new ApiHttpError("Unit not found", { status: 404, authMode: "api_key" }));
+    for (const args of [{ investmentId: 999, units: true }, { investmentId: 41, unitId: "WyJkcy0x" }]) {
+      const result = await client.callTool({ name: "list_developer_investments", arguments: args });
+      expect(result.isError).toBe(true);
+      expect(getTextContent(result)).toContain("Take investmentId from an area answer");
+    }
+    expect(mockSentryCaptureException).not.toHaveBeenCalled();
+  });
+
+  it("degrades a feature-off 503 and a 504 of the unit routes into plain messages", async () => {
+    mockGetDeveloperInvestmentUnits.mockRejectedValueOnce(
+      new ApiHttpError("Service unavailable", { status: 503, authMode: "api_key", mode: "developer-investments-disabled" }),
+    );
+    const off = await client.callTool({ name: "list_developer_investments", arguments: { investmentId: 41, units: true } });
+    expect(off.isError).toBe(true);
+    expect(getTextContent(off)).toContain("No credit was charged");
+
+    mockGetDeveloperInvestmentUnits.mockRejectedValueOnce(new ApiHttpError("Query exceeded time limit.", { status: 504, authMode: "api_key" }));
+    const slow = await client.callTool({ name: "list_developer_investments", arguments: { investmentId: 41, units: true } });
+    expect(slow.isError).toBe(true);
+    expect(getTextContent(slow)).toContain("smaller limit");
+    expect(getTextContent(slow)).not.toContain("smaller radiusKm");
+    expect(mockSentryCaptureException).not.toHaveBeenCalled();
+  });
+
   it("accepts a county, a municipality and a seven-digit code", async () => {
     for (const teryt of ["1261", "126101", "1261011"]) {
       mockGetDeveloperInvestments.mockResolvedValueOnce(withCredits(sampleInvestments));
@@ -4654,8 +4777,12 @@ describe("list_developer_investments", () => {
       { lat: 50.06, lng: 19.94, radiusKm: 6 },
       { lat: 50.06, lng: 19.94, radiusKm: 0.05 },
       { lat: 48.85, lng: 2.35 },
-      { location: "Kraków", limit: 51 },
+      { location: "Kraków", limit: 101 },
       { location: "Kraków", limit: 0 },
+      { investmentId: 41, units: true, page: 0 },
+      { investmentId: 41, units: true, page: 1.5 },
+      { investmentId: 41, unitId: "" },
+      { investmentId: 41, unitId: "A".repeat(401) },
       { location: "Kraków", investmentId: 0 },
       { location: "Kraków", investmentId: 1.5 },
       { location: "Kraków", cursor: "" },
@@ -4733,6 +4860,20 @@ describe("list_developer_investments", () => {
     expect(tool.description).toContain("get_permits_in_area");
     expect(tool.description).toContain("radiusKm");
     expect(findGuardToken(JSON.stringify(tool))).toBeNull();
+  });
+
+  it("says in the description how to reach the units of one investment and what a page costs", async () => {
+    const { tools } = await client.listTools();
+    const description = tools.find((t) => t.name === "list_developer_investments")!.description ?? "";
+    expect(description).toContain("Units of ONE investment on demand: investmentId + units=true (paged: page=1,2,… until pagination.pages, limit≤100, 10 tokens per page); a unit's full price history: investmentId + unitId (2 tokens).");
+  });
+
+  it("leaves the area path as it was: no unit call, the hint to the unit list at the end of the answer", async () => {
+    mockGetDeveloperInvestments.mockResolvedValueOnce(withCredits(sampleInvestments));
+    const result = await client.callTool({ name: "list_developer_investments", arguments: { location: "Kraków" } });
+    expect(mockGetDeveloperInvestmentUnits).not.toHaveBeenCalled();
+    expect(mockGetDeveloperInvestmentUnit).not.toHaveBeenCalled();
+    expect(getTextContent(result)).toContain("list_developer_investments(investmentId=N, units=true)");
   });
 });
 
@@ -6984,6 +7125,60 @@ describe("list_parcels_in_area", () => {
     });
   });
 
+  describe("light list page cap", () => {
+    const CAP_NOTE = "limit capped at 300 parcels per page";
+
+    it("asks for 300 rows and says so when a larger limit is passed", async () => {
+      mockListParcels.mockResolvedValueOnce(withCredits(parcelList));
+
+      const text = await call({ teryt: "1465", limit: 1000, cursor: "Y3Vyc29yLTI" });
+
+      expect(mockListParcels).toHaveBeenCalledWith(
+        expect.objectContaining({ limit: 300, cursor: "Y3Vyc29yLTI" }),
+        "test-api-key",
+      );
+      expect(text).toContain(CAP_NOTE);
+    });
+
+    it("keeps all 300 rows, the cap note and the cursor advice on a full page", async () => {
+      const data = Array.from({ length: 300 }, (_, i) => ({
+        id: `u-${i}`, parcel_id: `146518_8.0108.${i + 1}`, parcel_key: "146518_8.0108", district: "Wawer", lat: 52.1234, lng: 21.0567,
+      }));
+      mockListParcels.mockResolvedValueOnce(withCredits({ data, pagination: { limit: 300, has_more: true, next_cursor: "Y3Vyc29yLTM" } }));
+
+      const text = await call({ teryt: "1465", limit: 301 });
+
+      expect(text.match(/^\d+\. 146518_8\.0108\./gm)).toHaveLength(300);
+      expect(text).toContain(CAP_NOTE);
+      expect(text).toContain('cursor="Y3Vyc29yLTM"');
+    });
+
+    it.each([
+      ["no limit", {}, 250],
+      ["a limit at the cap", { limit: 300 }, 300],
+    ])("adds no note with %s", async (_label, args, sent) => {
+      mockListParcels.mockResolvedValueOnce(withCredits(parcelList));
+
+      const text = await call({ teryt: "1465", ...args });
+
+      expect(mockListParcels).toHaveBeenCalledWith(expect.objectContaining({ limit: sent }), "test-api-key");
+      expect(text).not.toContain(CAP_NOTE);
+    });
+
+    it("leaves the limit of both outline calls alone", async () => {
+      mockGetParcelsMap.mockResolvedValueOnce(withCredits(parcelFeatures));
+      mockSearchParcelsByPolygon.mockResolvedValueOnce(withCredits(parcelFeatures));
+
+      const boxText = await call({ bbox: "21.0,52.0,21.2,52.4", includeGeometry: true, limit: 1000 });
+      const polygonText = await call({ polygon: samplePolygon, limit: 1000 });
+
+      expect(mockGetParcelsMap).toHaveBeenCalledWith("21.0,52.0,21.2,52.4", 1000, "test-api-key");
+      expect(mockSearchParcelsByPolygon).toHaveBeenCalledWith(samplePolygon, 1000, "test-api-key");
+      expect(boxText).not.toContain(CAP_NOTE);
+      expect(polygonText).not.toContain(CAP_NOTE);
+    });
+  });
+
   describe("pre-flight guards", () => {
     it("refuses a call that names no area at all", async () => {
       const text = await call({});
@@ -8435,6 +8630,39 @@ describe("empty-result filter echo", () => {
     expect(text.startsWith("Page 3 is past the last page")).toBe(true);
     expect(text).not.toContain("Filters used");
     expect(text).not.toContain("transactionType not set");
+  });
+
+  describe("parcelId note", () => {
+    const PARCEL_NOTE = "parcelId matches only the deed's main parcel; a sale recorded under another parcel of the same deed is not found this way. An empty answer does not show that no sale took place.";
+    const parcelId = "146518_8.0108.27";
+    const series = (total: number): YearSeriesSummary => ({
+      ...emptySummary, total, by_year_period: { from: "2025-01-01", to: "2026-10-26" }, by_year: [],
+    });
+
+    async function summaryReply(args: Record<string, unknown>, summary: TransactionsSummary): Promise<string> {
+      mockGetTransactionsSummary.mockResolvedValueOnce(withCredits(summary));
+      return getTextContent(await client.callTool({ name: "search_transactions", arguments: args }));
+    }
+
+    it("is appended to an empty row list, summaryOnly reply and year series", async () => {
+      expect(await emptySearch({ parcelId })).toContain(PARCEL_NOTE);
+      expect(await summaryReply({ parcelId, summaryOnly: true }, emptySummary)).toContain(PARCEL_NOTE);
+      expect(await summaryReply({ parcelId, groupBy: "year" }, series(0))).toContain(PARCEL_NOTE);
+    });
+
+    it("is absent from empty replies without parcelId", async () => {
+      expect(await emptySearch({ location: "Mokotów" })).not.toContain(PARCEL_NOTE);
+      expect(await summaryReply({ location: "Mokotów", summaryOnly: true }, emptySummary)).not.toContain(PARCEL_NOTE);
+      expect(await summaryReply({ location: "Mokotów", groupBy: "year" }, series(0))).not.toContain(PARCEL_NOTE);
+    });
+
+    it("is absent when parcelId finds transactions", async () => {
+      mockGetTransactions.mockResolvedValueOnce(withCredits(sampleTransactionsResponse));
+      mockGetTransactionsSummary.mockResolvedValueOnce(withCredits(sampleSummary));
+      expect(getTextContent(await client.callTool({ name: "search_transactions", arguments: { parcelId } }))).not.toContain(PARCEL_NOTE);
+      expect(await summaryReply({ parcelId, summaryOnly: true }, sampleSummary)).not.toContain(PARCEL_NOTE);
+      expect(await summaryReply({ parcelId, groupBy: "year" }, series(5))).not.toContain(PARCEL_NOTE);
+    });
   });
 
   it("lists the unset-filter defaults on their own line, leaving the 'Filters used' line as it was", async () => {

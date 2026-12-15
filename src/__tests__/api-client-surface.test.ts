@@ -7,7 +7,9 @@ import type {
   CompareEntry, CompareParams, CompareResponse, CorpusCoverage, CreditInfo, DeedRecord, DeedRecordAddress,
   DeedRecordHeader, DeedRecordObject, DeedRecordProperty, DeedRecordRepresentative, DeedRecordResponse,
   DeedRecordSource, DemographicsIndicator, DemographicsResponse, DeveloperInvestmentRow, DeveloperInvestmentsResponse,
-  DeveloperInvestmentsSummary, DeveloperKindCounts, DistrictCoverageGmina, DistrictCoverageItem,
+  DeveloperInvestmentsSummary, DeveloperKindCounts, DeveloperUnitDetail, DeveloperUnitPricePoint,
+  DeveloperUnitPriceSummary, DeveloperUnitResponse, DeveloperUnitRow, DeveloperUnitsInvestment, DeveloperUnitsResponse,
+  DistrictCoverageGmina, DistrictCoverageItem,
   DistrictCoverageResponse, FarmlandResponse, FarmlandRow, FloodBreakdownResponse, FloodBreakdownRow,
   FloodRiskLocation, FloodRiskLocationsResponse, FloodRiskResponse, FloodScenario, HeritageBreakdownResponse,
   HeritageBreakdownRow, HeritageSite, HistogramBin, InfraTender, InfrastructureSignalsResponse,
@@ -18,6 +20,7 @@ import type {
   ParcelResolveMatch, ParcelResolveResponse, ParcelSearchResponse, ParcelSearchResult, ParsedLocationCandidates,
   Percentiles, PermitRecord, PermitsAreaCategoryCount, PermitsAreaRecord, PermitsAreaResponse, PermitsResponse,
   PlanningResponse, PlanningRow, PricePerM2Row, PriceSpreadLocation, PriceSpreadLocationsResponse,
+  PrimaryMarketAreaResponse, PrimaryMarketBand, PrimaryMarketProject,
   PriceSpreadResponse, PriceSpreadSpatialResponse, RentalYieldLocation, RentalYieldLocationsResponse,
   RentalYieldResponse, RentalYieldSpatialResponse, ReportDemographicsSection, ReportDesignationContext,
   ReportInfraSection, ReportLocationContext, ReportMarketByType, ReportMarketContext, ReportMarketLevel,
@@ -92,6 +95,9 @@ const EXPECTED: Record<string, Kind> = {
   getTransactionPermits: "function",
   getPermitsInArea: "function",
   getDeveloperInvestments: "function",
+  getDeveloperInvestmentUnits: "function",
+  getDeveloperInvestmentUnit: "function",
+  getPrimaryMarketInArea: "function",
   getTransactionPlanning: "function",
   getTransactionFarmland: "function",
 };
@@ -102,7 +108,9 @@ export type PinnedTypes = [
   CompareEntry, CompareParams, CompareResponse, CorpusCoverage, CreditInfo, DeedRecord, DeedRecordAddress,
   DeedRecordHeader, DeedRecordObject, DeedRecordProperty, DeedRecordRepresentative, DeedRecordResponse,
   DeedRecordSource, DemographicsIndicator, DemographicsResponse, DeveloperInvestmentRow, DeveloperInvestmentsResponse,
-  DeveloperInvestmentsSummary, DeveloperKindCounts, DistrictCoverageGmina, DistrictCoverageItem,
+  DeveloperInvestmentsSummary, DeveloperKindCounts, DeveloperUnitDetail, DeveloperUnitPricePoint,
+  DeveloperUnitPriceSummary, DeveloperUnitResponse, DeveloperUnitRow, DeveloperUnitsInvestment, DeveloperUnitsResponse,
+  DistrictCoverageGmina, DistrictCoverageItem,
   DistrictCoverageResponse, FarmlandResponse, FarmlandRow, FloodBreakdownResponse, FloodBreakdownRow,
   FloodRiskLocation, FloodRiskLocationsResponse, FloodRiskResponse, FloodScenario, HeritageBreakdownResponse,
   HeritageBreakdownRow, HeritageSite, HistogramBin, InfraTender, InfrastructureSignalsResponse,
@@ -113,6 +121,7 @@ export type PinnedTypes = [
   ParcelResolveMatch, ParcelResolveResponse, ParcelSearchResponse, ParcelSearchResult, ParsedLocationCandidates,
   Percentiles, PermitRecord, PermitsAreaCategoryCount, PermitsAreaRecord, PermitsAreaResponse, PermitsResponse,
   PlanningResponse, PlanningRow, PricePerM2Row, PriceSpreadLocation, PriceSpreadLocationsResponse,
+  PrimaryMarketAreaResponse, PrimaryMarketBand, PrimaryMarketProject,
   PriceSpreadResponse, PriceSpreadSpatialResponse, RentalYieldLocation, RentalYieldLocationsResponse,
   RentalYieldResponse, RentalYieldSpatialResponse, ReportDemographicsSection, ReportDesignationContext,
   ReportInfraSection, ReportLocationContext, ReportMarketByType, ReportMarketContext, ReportMarketLevel,
@@ -127,7 +136,7 @@ export type PinnedTypes = [
 
 describe("api-client export surface", () => {
   it("exports exactly the expected runtime names", () => {
-    expect(Object.keys(EXPECTED)).toHaveLength(60);
+    expect(Object.keys(EXPECTED)).toHaveLength(63);
     expect(Object.keys(c).sort()).toEqual(Object.keys(EXPECTED).sort());
   });
 

@@ -1,6 +1,7 @@
 import {
   PROPERTY_TYPES, MARKET_TYPES, TRANSACTION_TYPES, OWNERSHIP_TYPES, PARTY_TYPES, LAND_USES,
   PLAN_DESIGNATION_SOURCE_NOTE, MPZP_DESIGNATION_LABELS, MPZP_DESIGNATION_SENTINELS,
+  PARCEL_INFERRED_NOTE, PARCEL_OTHER_DEED_NOTE,
 } from "../mappings.js";
 import { oneLine as collapseToOneLine } from "../sanitize-input.js";
 
@@ -96,19 +97,15 @@ export function formatPLNExact(value: number | null | undefined): string {
   }).format(value);
 }
 
-// Price/m² for sub-100 land: 2 decimals + a rough zł/ha computed from the deed price and parcel
-// area. "≈" only when the area is not the registry figure. Separate from formatPLN:
-// its whole-złoty rounding collapses sub-100 land prices to a single digit.
-function formatLandPricePerM2Exact(
-  exact: number,
-  priceGross: number,
-  parcelAreaM2: number | null,
-  approximate: boolean,
-): string {
-  const prefix = approximate ? "≈ " : "";
-  const perHa = parcelAreaM2 != null && parcelAreaM2 > 0 ? (priceGross / parcelAreaM2) * 10000 : null;
+// Sub-100 land: 2 decimals, since formatPLN's whole złoty collapses such prices to one digit.
+// zł/ha divides what zł/m² divides (the deed price if the API names no amount); "≈" = not the registry area.
+function formatLandPricePerM2Exact(f: FormattableFields, exact: number): string {
+  const prefix = f.parcel_area_geom_corrected === true ? "≈ " : "";
+  const amount = toNum(f.price_m2_amount) ?? toNum(f.price_gross);
+  const area = toNum(f.parcel_area);
+  const perHa = amount != null && area != null && area > 0 ? (amount / area) * 10000 : null;
   const haPart = perHa != null ? ` (≈ ${formatPLN(perHa)}/ha)` : "";
-  return `Price/m²: ${prefix}${formatPLNExact(exact)}${haPart}`;
+  return `Price/m²: ${prefix}${formatPLNExact(exact)}${haPart}${priceM2BasisNote(f)}`;
 }
 
 // `unsplit`: another unit shares the deed price and the deed does not split it, so there is no price/m².
@@ -202,6 +199,9 @@ export interface FormattableFields {
   parcel_area: number | string | null;
   parcel_id?: string | null;
   parcel_number?: string | null;
+  // Where parcel_id comes from (open enum): 'location' = not in the deed. Only an inferred parcel is
+  // annotated; absent on an older API.
+  parcel_source?: string | null;
   // mpzp_designation = main parcel; mpzp_designations = union over all parcels (what the filter matches).
   mpzp_designation?: string | null;
   mpzp_designations?: string[] | null;
@@ -290,8 +290,15 @@ function formatLatLng(coordinates: [number, number] | number[]): string {
   return `${lat?.toFixed(4)},${lng?.toFixed(4)}`;
 }
 
+// Only a parcel we inferred is tagged: a deed or RCN-note link carries none.
+export function isInferredParcel(parcelSource: unknown): boolean {
+  return parcelSource === "location";
+}
+
 export function formatTransactionCore(f: FormattableFields, common: CommonRowFields = {}): string {
   const parts: string[] = [];
+  // Land use and plan designation of an inferred parcel may come from other deeds on it.
+  const otherDeedTag = isInferredParcel(f.parcel_source) ? ` [${PARCEL_OTHER_DEED_NOTE}]` : "";
 
   // Address with optional county/voivodeship
   const street = oneLine(f.street);
@@ -333,7 +340,7 @@ export function formatTransactionCore(f: FormattableFields, common: CommonRowFie
   if (designations.length > 0) {
     // parcel_count >= 2: the union spans several parcels, so it is not tied to the main parcel_id.
     const acrossTag = f.parcel_count != null && f.parcel_count >= 2 ? ` (across all ${f.parcel_count} parcels)` : "";
-    parts.push(`Plan designation [${PLAN_DESIGNATION_SOURCE_NOTE}]: ${designations.map(planDesignationCode).join(", ")}${acrossTag}`);
+    parts.push(`Plan designation [${PLAN_DESIGNATION_SOURCE_NOTE}]: ${designations.map(planDesignationCode).join(", ")}${acrossTag}${otherDeedTag}`);
   }
 
   // Price line
@@ -352,8 +359,7 @@ export function formatTransactionCore(f: FormattableFields, common: CommonRowFie
     if (f.price_m2_amount_basis === "unsplit") {
       price.push(PRICE_M2_UNSPLIT_NOTE);
     } else if (exact != null && Number.isFinite(exact)) {
-      const approximate = f.parcel_area_geom_corrected === true;
-      price.push(formatLandPricePerM2Exact(exact, Number(f.price_gross), toNum(f.parcel_area), approximate));
+      price.push(formatLandPricePerM2Exact(f, exact));
     } else if (f.price_per_m2 != null) {
       price.push(`Price/m\u00B2: ${formatPLN(toNum(f.price_per_m2))}${priceM2BasisNote(f)}`);
     }
@@ -364,6 +370,7 @@ export function formatTransactionCore(f: FormattableFields, common: CommonRowFie
     const pNotes: string[] = [];
     if (f.parcel_count != null && f.parcel_count >= 2) pNotes.push(`sum of ${f.parcel_count} parcels`);
     if (f.area_is_ha_converted) pNotes.push("converted from hectares — county reports area in ha");
+    if (isInferredParcel(f.parcel_source)) pNotes.push("area of the inferred parcel, not from the deed");
     const pTag = pNotes.length > 0 ? ` [${pNotes.join("; ")}]` : "";
     price.push(`Parcel: ${formatArea(toNum(f.parcel_area))}${pTag}`);
     // Cadastral area from the parcel outline, shown next to the registry figure above.
@@ -424,7 +431,8 @@ export function formatTransactionCore(f: FormattableFields, common: CommonRowFie
   // area; the row does not claim parcel chronology).
   if (f.parcel_id) {
     const mainTag = f.parcel_count != null && f.parcel_count >= 2 ? ` [main parcel of ${f.parcel_count}]` : "";
-    extra.push(`parcel_id: ${f.parcel_id}${mainTag}`);
+    const inferredTag = isInferredParcel(f.parcel_source) ? ` [${PARCEL_INFERRED_NOTE}]` : "";
+    extra.push(`parcel_id: ${f.parcel_id}${mainTag}${inferredTag}`);
   }
   if (f.rooms != null) extra.push(`Rooms: ${f.rooms}`);
   if (f.floor != null) extra.push(`Floor: ${f.floor}`);
@@ -436,7 +444,7 @@ export function formatTransactionCore(f: FormattableFields, common: CommonRowFie
   if (f.share_basis === "fraction" && f.ownership_share) extra.push(`Share: ${f.ownership_share} — price covers the whole deed, not this share`);
   if (f.seller_type != null) extra.push(`Seller: ${PARTY_TYPES[f.seller_type] || `Party type ${f.seller_type}`}`);
   if (f.buyer_type != null) extra.push(`Buyer: ${PARTY_TYPES[f.buyer_type] || `Party type ${f.buyer_type}`}`);
-  if (f.land_use) extra.push(`Land use: ${LAND_USES[f.land_use] || f.land_use}`);
+  if (f.land_use) extra.push(`Land use: ${LAND_USES[f.land_use] || f.land_use}${otherDeedTag}`);
   // unit_price = deed price of the unit alone (PLN, never per-m²). Show only for units, only when > 0
   // and different from the total price — otherwise it duplicates price_gross or misleads for land/buildings.
   // NUMERIC arrives as string → coerce. Basis "unit" or "property": the price/m² note already
@@ -465,7 +473,7 @@ export function formatTransactionCore(f: FormattableFields, common: CommonRowFie
 export type ResultFormat = "compact" | "full";
 
 export const COMPACT_LEGEND =
-  'Compact rows ([…] = computed or approximated value). format="full" adds plan designation, building, deed and hazard details.';
+  'Compact rows ([…] = computed, approximated or inferred value). format="full" adds plan designation, building, deed and hazard details. A price/m² with no note naming a part of the price divides the whole deed price.';
 
 // Drops the Polish gloss: "Unit/Apartment (Lokal)" -> "Unit/Apartment".
 function shortLabel(label: string): string {
@@ -491,6 +499,7 @@ export function formatTransactionCompact(f: FormattableFields, common: CommonRow
     const notes: string[] = [];
     if (f.parcel_count != null && f.parcel_count >= 2) notes.push(`sum of ${f.parcel_count} parcels`);
     if (f.area_is_ha_converted) notes.push("ha-converted");
+    if (isInferredParcel(f.parcel_source)) notes.push("inferred parcel");
     fields.push(`Parcel: ${formatArea(toNum(f.parcel_area))}${notes.length > 0 ? ` [${notes.join("; ")}]` : ""}`);
     const cadastral = f.parcel_area_cadastral != null ? Number(f.parcel_area_cadastral) : null;
     if (cadastral != null && Number.isFinite(cadastral)) fields.push(`cadastral: ${formatArea(cadastral)}`);
@@ -505,8 +514,7 @@ export function formatTransactionCompact(f: FormattableFields, common: CommonRow
     if (f.price_m2_amount_basis === "unsplit") {
       fields.push(PRICE_M2_UNSPLIT_NOTE);
     } else if (exact != null && Number.isFinite(exact)) {
-      const approximate = f.parcel_area_geom_corrected === true;
-      fields.push(formatLandPricePerM2Exact(exact, Number(f.price_gross), toNum(f.parcel_area), approximate));
+      fields.push(formatLandPricePerM2Exact(f, exact));
     } else if (f.price_per_m2 != null) {
       fields.push(`Price/m\u00B2: ${formatPLN(toNum(f.price_per_m2))}${priceM2BasisNote(f)}`);
     }
@@ -522,7 +530,10 @@ export function formatTransactionCompact(f: FormattableFields, common: CommonRow
   if (loc) fields.push(`${loc}${streetApprox ? " [street approx.]" : ""}`);
 
   if (f.coordinates) fields.push(formatLatLng(f.coordinates));
-  if (f.parcel_id) fields.push(`parcel_id: ${f.parcel_id}${f.parcel_count != null && f.parcel_count >= 2 ? ` [main of ${f.parcel_count}]` : ""}`);
+  if (f.parcel_id) {
+    const mainTag = f.parcel_count != null && f.parcel_count >= 2 ? ` [main of ${f.parcel_count}]` : "";
+    fields.push(`parcel_id: ${f.parcel_id}${mainTag}${isInferredParcel(f.parcel_source) ? ` [${PARCEL_INFERRED_NOTE}]` : ""}`);
+  }
   if (f.id) fields.push(`id: ${f.id}`);
 
   // Two-state hazards: a flag only when set, never a "no risk" line.
@@ -531,15 +542,6 @@ export function formatTransactionCompact(f: FormattableFields, common: CommonRow
   if (f.heritage_status) flags.push(`heritage ${f.heritage_status}`);
   if (f.landslide_risk) flags.push(f.landslide_risk === "landslide" ? "landslide area" : "landslide threatened");
   return flags.length > 0 ? `${fields.join(" | ")}\n   Flags: ${flags.join(", ")}` : fields.join(" | ");
-}
-
-// A stored number with an apartment part (" lok. 5", "lok. U.02", " m.12"); the address filter matches whole numbers only.
-// Token ends at space, punctuation or end, so "5 Młyńska" stays; must agree with the server-side filter.
-export const UNIT_SUFFIXED = /(^|\s)(lok|lokal|m|mieszk)(?=[\s\p{P}\p{S}]|$)/iu;
-
-// Suggestions keep plain building numbers only; an apartment-suffixed entry is left out, not shortened.
-export function buildingOnly(numbers: readonly string[]): string[] {
-  return numbers.filter((n) => n.trim() !== "" && !UNIT_SUFFIXED.test(n));
 }
 
 // Registry text must not add lines: control characters (NUL included) become spaces, then oneLine collapses them.

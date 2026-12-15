@@ -276,7 +276,32 @@ export function deedPricePerM2(d: DeedRecord): PerM2 {
   return pricePerM2(d, d.state === "loaded" ? d.properties : [], d.header?.price_gross ?? null, isComplete(d));
 }
 
-/** One main unit's amount by its area (land shares may go with it), unbuilt land by its parcels or the deed's areas; every doubtful case is empty. */
+// A bare "1" does not mark a whole property in this rule, only n/n does.
+const ONE_TO_ONE = /^\s*([1-9]\d*)\s*\/\s*\1\s*$/;
+const WHOLE_MIN_PRICE = 1000n * 10_000n;
+
+const isProperFraction = (share: string | null | undefined): boolean => {
+  const f = FRACTION.exec(share?.trim() ?? "");
+  return f !== null && BigInt(f[1]!) < BigInt(f[2]!);
+};
+
+/** The n/n properties of a deed that also sells a share of another one (an access road); empty = not such a deed. */
+function wholeBesideShares(props: readonly DeedRecordProperty[]): DeedRecordProperty[] {
+  if (!props.some((p) => isProperFraction(p.ownership_share))) return [];
+  return props.filter((p) => ONE_TO_ONE.test(p.ownership_share ?? ""));
+}
+
+/** The whole property's own price when the deed splits it credibly (all stated prices add up); null = divide the deed price. */
+function wholeAmount(price: number | null, own: number | null, props: readonly DeedRecordProperty[]): number | null {
+  if (price == null || own == null || !Number.isFinite(price) || !Number.isFinite(own)) return null;
+  const p = tenThousandths(price);
+  const a = tenThousandths(own);
+  if (a < WHOLE_MIN_PRICE || a * 5n < p || a * 1000n > p * 999n) return null;
+  const diff = props.reduce((sum, x) => sum + (x.property_price != null && Number.isFinite(x.property_price) ? tenThousandths(x.property_price) : 0n), 0n) - p;
+  return (diff < 0n ? -diff : diff) * 200n <= p ? money(own) : null;
+}
+
+/** One main unit's amount by its area (land shares may go with it), unbuilt land by its parcels or the deed's areas, a whole property sold with shares alone; every doubtful case is empty. */
 function pricePerM2(d: DeedRecord, props: readonly DeedRecordProperty[], price: number | null, complete: boolean): PerM2 {
   // A skipped object (a second flat, a building) would change the quotient, so a record that lost objects gets none.
   if (!complete || props.length === 0) return NO_PER_M2;
@@ -302,6 +327,13 @@ function pricePerM2(d: DeedRecord, props: readonly DeedRecordProperty[], price: 
   if (counts.building >= 1 || counts.parcel < 1 || props.some((p) => p.property_type !== UNBUILT_LAND)) return NO_PER_M2;
   const shares = props.map((p) => shareClass(p.ownership_share));
   if (shares.includes("unreadable")) return NO_PER_M2;
+  const whole = wholeBesideShares(props);
+  if (whole.length > 1) return NO_PER_M2; // two whole properties: no single area to divide by
+  if (whole.length === 1) {
+    const own = wholeAmount(price, whole[0]!.property_price, props);
+    const q = pricePerArea(own ?? price, whole[0]!.land_area_m2);
+    return own !== null && q.value ? { ...q, basis: "property" } : q;
+  }
   // A share is priced by the area the deed states, since the parcels' sum is the whole.
   const declared = landAreaSum(props);
   return pricePerArea(price, shares.every((s) => s === "full") ? parcelsArea(distinct) ?? declared : declared);
@@ -622,7 +654,7 @@ const LEGEND = [
   `- "${DEED_GATED_TEXT}": hidden on your plan; a sheet column derived from a hidden cell cannot be filled`,
   `- "${column("tx.notes").header}" starting with "${NOTES.state.notLoaded}": the deed data of the whole row is not loaded, which says nothing about the source; "dane z wyszukiwarki" there means the transaction's search row (as search_transactions returns it), the source of the row's transaction type, market, party and price cells`,
   "- list cells (\"; \" between items) hold one item per property in \"Lp. nieruchomości\" order, \"-\" for a gap, and use a decimal comma; with one property the price and land area cells are a plain number with a dot, like other numbers",
-  `- "${column("tx.price_per_m2").header}": the price of the deed's main unit (a flat first, then the larger area) over its area: the unit's own price, else its property's price, else the gross price of the transaction when no other unit is in the deed (shares in land may go with it); or the gross price over the plots' area of land without buildings (the area stated in the deed for a share other than 1/1); that area is in "${column("tx.price_per_m2_area").header}"; both empty when the price also covers another unit and the deed does not split it, for a unit share other than 1/1, built-up land, a price of 0, a missing area, a cut answer or skipped objects`,
+  `- "${column("tx.price_per_m2").header}": the price of the deed's main unit (a flat first, then the larger area) over its area: the unit's own price, else its property's price, else the gross price of the transaction when no other unit is in the deed (shares in land may go with it); or the gross price over the plots' area of land without buildings (the area stated in the deed for a share other than 1/1); exception: one property sold whole beside shares in other land (e.g. an access road) is priced alone, that property's price when the stated prices make a credible split of the gross price, else the gross price, over its own area stated in the deed (empty when two or more properties are sold whole beside the shares; search results may show no price per m2 for it); that area is in "${column("tx.price_per_m2_area").header}"; both empty when the price also covers another unit and the deed does not split it, for a unit share other than 1/1, built-up land, a price of 0, a missing area, a cut answer or skipped objects`,
   `- ${DEED_HELPER_COLUMNS.objectNo}, ${DEED_HELPER_COLUMNS.parcelNumber} and ${DEED_HELPER_COLUMNS.precinctName} are not sheet columns; the same ${DEED_HELPER_COLUMNS.objectNo} under two properties is one object, and only its first row has "${column("obj.sum_once").header}" = "${SUM_ONCE.first}"`,
   "- in a cell, \\| is a pipe, \\\\ a backslash, \\n a line feed and \\r a carriage return; one space pads each side of a cell",
 ].join("\n");

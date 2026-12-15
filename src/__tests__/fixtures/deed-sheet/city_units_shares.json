@@ -1,5 +1,5 @@
 {
-  "templateVersion": "2.2",
+  "templateVersion": "2.3",
   "case": "city_units_shares",
   "description": "Invented deeds: land shares 1/1 and 1/20 over three properties, a flat 1/2 plus a garage 1/1 on one shared parcel (shares differ, parcel sums empty), a large garage hall share, ha parcels, the unit's address beating the parcel's.",
   "input": [

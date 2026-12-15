@@ -15,10 +15,10 @@ const EXPECTED: Record<string, Kind> = {
   landUseHint: "function",
   fractionalShareNote: "function",
   transactionTypeNote: "function",
-  UNIT_SUFFIXED: "object",
   formatTransactionSummaryOnly: "function",
   formatYearSeries: "function",
   formatTransactionList: "function",
+  PARCEL_ID_EMPTY_NOTE: "string",
   formatMarketOverview: "function",
   formatPriceStats: "function",
   histogramScopeNote: "function",
@@ -50,6 +50,9 @@ const EXPECTED: Record<string, Kind> = {
   formatPermitsBreakdown: "function",
   formatPermitsInArea: "function",
   formatDeveloperInvestments: "function",
+  formatDeveloperInvestmentUnits: "function",
+  formatDeveloperInvestmentUnit: "function",
+  formatPrimaryMarketInArea: "function",
   formatPlanningBreakdown: "function",
   formatFarmland: "function",
   formatLocationHierarchy: "function",
@@ -83,7 +86,7 @@ const EXPECTED: Record<string, Kind> = {
 
 describe("formatters export surface", () => {
   it("exports exactly the expected runtime names", () => {
-    expect(Object.keys(EXPECTED)).toHaveLength(72);
+    expect(Object.keys(EXPECTED)).toHaveLength(75);
     expect(Object.keys(f).sort()).toEqual(Object.keys(EXPECTED).sort());
   });
 
