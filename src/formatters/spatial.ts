@@ -60,14 +60,14 @@ export function formatSpatialResults(res: SpatialSearchResponse, paging?: Paging
   return lines.join("\n");
 }
 
-// A polygon-search feature as a list row, so both searches render through one layout. What the polygon
-// route does not carry (county and voivodeship names, deed number, cadastral area, hazard layers) stays
-// null or absent, never filled in.
+// One layout for both searches. What the polygon route lacks (county, voivodeship, deed number, cadastral
+// area, hazard layers) stays null or absent, never filled in.
 export function spatialFeatureToTransaction(f: SpatialFeature): Transaction {
   const p = f.properties;
   return {
     ...p,
     unit_function: p.unit_function ?? null,
+    municipality_name: p.municipality_name ?? null,
     parcel_id: p.parcel_id ?? null,
     parcel_number: p.parcel_number ?? null,
     county_name: null,

@@ -48,7 +48,7 @@ export function formatParcelReport(res: ParcelReportResponse): string {
     planDesignation ? `Plan designation [${PLAN_DESIGNATION_SOURCE_NOTE}; source deed and date not tracked]: ${planDesignation}` : null,
   ].filter(Boolean);
   if (facts.length > 0) lines.push(facts.join(" | "));
-  const asOf = res.as_of ? ` (as of ${res.as_of.split("T")[0]})` : "";
+  const asOf = res.as_of ? ` (cadastral copy as of ${res.as_of.split("T")[0]})` : "";
   lines.push(`Core: covered${asOf}`);
   // Which planning source is binding, read before the sections it speaks about.
   // The API note (~600 chars) is condensed here; its presence still decides whether the line is printed.

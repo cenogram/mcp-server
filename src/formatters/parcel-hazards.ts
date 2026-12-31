@@ -3,6 +3,7 @@ import type {
   LandslideBreakdownResponse, NatureBreakdownResponse, SubsurfaceBreakdownResponse,
 } from "../api-client.js";
 import { BUILDING_TYPES } from "../mappings.js";
+import { uncheckedTxLayerMessage } from "./tx-layer-empty.js";
 import {
   FLOOD_RISK_NOTE, HERITAGE_STATUS_NOTE, HERITAGE_DISCLAIMER, LANDSLIDE_RISK_NOTE, formatArea,
   PROTECTION_RANK_LABEL, BUILDING_RESTRICTION_NOTE,
@@ -120,10 +121,10 @@ export function formatBuildingBreakdown(res: BuildingBreakdownResponse): string 
 
 export function formatFloodBreakdown(res: FloodBreakdownResponse): string {
   const { data, truncated } = res;
-  // TWO-STATE: empty covers both "no linked parcel sits in a mapped zone" and "unknown/garbage id" (REST
-  // returns 200 + [] for both). We NEVER assert "no flood risk" — absence of a mapped zone is not evidence
-  // of safety. One neutral message fits both without leaking which case it was.
+  // An unchecked empty result cannot establish an absence of mapped hazards.
   if (data.length === 0) {
+    const unchecked = uncheckedTxLayerMessage(res);
+    if (unchecked) return unchecked;
     return "No mapped flood-hazard zone is recorded for this transaction's land (or the id was not found). Absence of a mapped zone is not a guarantee of safety — it is never asserted as 'no risk'.";
   }
 
@@ -167,10 +168,10 @@ export function formatFloodBreakdown(res: FloodBreakdownResponse): string {
 
 export function formatHeritageBreakdown(res: HeritageBreakdownResponse): string {
   const { data, truncated } = res;
-  // TWO-STATE: empty covers both "no listing detected for any linked parcel" and "unknown/garbage id"
-  // (REST returns 200 + [] for both). We NEVER assert "not a listed monument" — absence of a detection
-  // is not evidence there is no listing. One neutral message fits both without leaking which case it was.
+  // An unchecked empty result cannot establish an absence of heritage protection.
   if (data.length === 0) {
+    const unchecked = uncheckedTxLayerMessage(res);
+    if (unchecked) return unchecked;
     return "No heritage-listing records found for this transaction's parcels (or the id was not found). This is not a statement that the property is free of heritage protection — absence of a detection is never asserted as 'not listed'.";
   }
 
@@ -229,10 +230,10 @@ export const LANDSLIDE_OVERLAP_NOTE =
 
 export function formatLandslideBreakdown(res: LandslideBreakdownResponse): string {
   const { data, truncated } = res;
-  // TWO-STATE: empty covers both "no linked parcel intersects a mapped zone" and "unknown/garbage id"
-  // (REST returns 200 + [] for both). We NEVER assert "no landslide risk" — absence of mapped data is
-  // not evidence of safety. One neutral message fits both without leaking which case it was.
+  // An unchecked empty result cannot establish an absence of mapped hazards.
   if (data.length === 0) {
+    const unchecked = uncheckedTxLayerMessage(res);
+    if (unchecked) return unchecked;
     return "No mapped landslide-hazard zone intersects this transaction's parcels (or the id was not found). Absence of mapped data is not a guarantee of safety — it is never asserted as 'no risk'.";
   }
 
@@ -278,18 +279,11 @@ export function formatLandslideBreakdown(res: LandslideBreakdownResponse): strin
   return lines.join("\n");
 }
 
-// What an EMPTY breakdown is allowed to say, by `coverage`. The distinction is the whole point: a settled
-// negative ("there is no forest and no protected area here") is a claim about the world, and we may only
-// make it when the plots were really checked. Before the reference data lands, an empty response means
-// nothing at all — rendering it as a negative would put a fact we never established into a model's mouth.
-const NATURE_EMPTY_MESSAGE: Record<"covered_no_data" | "not_covered" | "unknown", string> = {
-  // Earned: the plots were evaluated and neither signal is present. Still hedged on the id, because an
-  // unknown transaction id also yields an empty result and we cannot tell the two apart here.
+// Older servers cannot distinguish a checked negative from an unchecked result.
+const NATURE_EMPTY_MESSAGE: Record<"covered_no_data" | "unknown", string> = {
+  // Keep the established checked-negative wording for compatibility with older responses.
   covered_no_data:
     "No forest within 2 km and no protected natural area overlaps this transaction's parcels (or the id was not found). An empty result is never a statement that building is allowed — this layer does not cover local zoning plans, planning-permission decisions or areas under designation.",
-  // Not earned: nothing was checked. Say that, and say plainly what it does NOT mean.
-  not_covered:
-    "This layer holds no nature reference data for these parcels yet, so nothing was checked. That is NOT a finding that there is no forest nearby and no protected natural area here — it means the check could not be made. The credit for this call is refunded; try again later.",
   // A server that predates the coverage field: we cannot tell the two cases apart, so we assert neither.
   unknown:
     "No forest or protected-area signal was returned for this transaction's parcels. This response does not distinguish 'checked, nothing found' from 'not checked' (the id may also be unknown), so do not read it as a finding that there is no forest or protected area — and never as a statement that building is allowed.",
@@ -297,10 +291,11 @@ const NATURE_EMPTY_MESSAGE: Record<"covered_no_data" | "not_covered" | "unknown"
 
 export function formatNatureBreakdown(res: NatureBreakdownResponse): string {
   const { data, truncated } = res;
-  // A row exists ONLY on a signal (forest within 2 km OR an overlapping protected area). Empty is not one
-  // situation but three, and `coverage` is what tells them apart (see the table above).
+  // Only checked empty results can support a negative; older responses need their original hedge.
   if (data.length === 0) {
-    const key = res.coverage === "covered_no_data" || res.coverage === "not_covered" ? res.coverage : "unknown";
+    const unchecked = uncheckedTxLayerMessage(res);
+    if (unchecked) return unchecked;
+    const key = res.coverage === "covered_no_data" ? res.coverage : "unknown";
     return NATURE_EMPTY_MESSAGE[key];
   }
 
@@ -384,10 +379,10 @@ function subsurfacePct(v: number | string | null): number | null {
 
 export function formatSubsurfaceBreakdown(res: SubsurfaceBreakdownResponse): string {
   const { data, truncated } = res;
-  // TWO-STATE (distinction 3): empty covers both "no linked parcel overlaps either layer" and
-  // "unknown/garbage id" (REST returns 200 + [] for both). One neutral message fits both, and it NEVER
-  // asserts safety — the mining register covers concession areas, so historic workings may be absent.
+  // An unchecked empty result cannot establish an absence of mapped subsurface features.
   if (data.length === 0) {
+    const unchecked = uncheckedTxLayerMessage(res);
+    if (unchecked) return unchecked;
     return "No mapped mining terrain or major groundwater reservoir overlaps this transaction's parcels (or the id was not found). Absence of mapped data is never asserted as 'safe' — the mining register covers concession areas, so historic or shallow workings may not appear.";
   }
 

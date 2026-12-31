@@ -2,8 +2,8 @@ import { describe, it, expect, vi, beforeAll, afterAll, beforeEach } from "vites
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { ApiHttpError } from "../api-client.js";
-import type { CreditInfo, DeedRecord, DeedRecordResponse } from "../api-client.js";
-import { DEED_SWITCH_MODE, SWITCH_DELIVERY_TERM, SWITCH_LEAK_PATTERN } from "./guard-tokens.js";
+import type { CreditInfo, DeedSheetResponse } from "../api-client.js";
+import { DEED_SWITCH_MODE, SWITCH_LEAK_PATTERN } from "./guard-tokens.js";
 
 const getTransactionProperties = vi.fn();
 vi.mock("../api-client.js", async () => {
@@ -21,42 +21,13 @@ vi.mock("../sentry.js", () => ({
 
 const ID = "11111111-2222-4333-8444-555555555555";
 
-function loaded(): DeedRecord {
-  const parcel = {
-    object_key: "parcel:k-1", kind: "parcel" as const, registry_id: "140101_1.0001.1", parcel_number: "1", area: 500, area_unit: "m2" as const, area_m2: 500,
-    land_use: null, mpzp: [], building_type: null, unit_function: null, rooms: null, floor: null, ancillary_area: null,
-    building_usable_area: null, price: null, vat: null, address: null,
-  };
-  const property = (lp: number, share: string, price: number) => ({
-    lp, property_type: 1, ownership_type: 1, ownership_share: share, land_area: null,
-    land_area_unit: null, land_area_unit_basis: "file" as const, land_area_m2: null, property_price: price,
-    property_vat: null, objects: [parcel],
-  });
-  return {
-    id: ID, source_id: "SRC-1", transaction_number: null, state: "loaded", deed: { date: "2025-05-05" },
-    header: {
-      price_gross: 300000, vat: null, transaction_date: "2025-05-05", transaction_type: 1, market_type: 2,
-      seller_type: 3, buyer_type: 3,
-    },
-    header_mismatch: [],
-    source: { version_date: "2026-11-01" },
-    property_count: 2, property_count_basis: "explicit", objects_skipped_count: 0,
-    properties: [property(1, "1/2", 100000), property(2, "1/4", 200000)] as DeedRecord["properties"],
-    representative: null, truncated: false, properties_count: 2, objects_count: 2,
-  };
-}
+// The sheet text is the API's; the client prints it as given.
+const NOT_FOUND =
+  "Transaction id not found: no transaction with this id is held, so there is no deed record to show. Copy the id from a search_transactions result.";
+const SHEET = "Deed record of transaction x (deed sheet template v2.3).\n\nTransakcje:\n| id |\n|---|\n| x |";
 
-const notLoaded = (): DeedRecord => ({
-  ...loaded(), state: "not_loaded", header: null, source: null, property_count: null, property_count_basis: null, properties: [],
-  properties_count: 0, objects_count: 0,
-  representative: {
-    price_gross: 300000, vat: null, transaction_type: 1, market_type: 2, seller_type: 3, buyer_type: 3,
-    property_type: 1, ownership_type: 1, ownership_share: "1/2", property_area: 500, property_price: 100000,
-  },
-});
-
-const reply = (data: DeedRecord | null, creditInfo: CreditInfo | null, gated: string[] = []): { data: DeedRecordResponse; creditInfo: CreditInfo | null } =>
-  ({ data: { data, gated_fields: gated }, creditInfo });
+const reply = (sheet: string | null, creditInfo: CreditInfo | null, locked = false): { data: DeedSheetResponse; creditInfo: CreditInfo | null } =>
+  ({ data: { data: sheet === null ? null : { sheet }, ...(locked ? { locked: true } : {}) }, creditInfo });
 
 const textOf = (result: unknown): string => (result as { content: { text: string }[] }).content.map((c) => c.text).join("\n");
 
@@ -113,42 +84,41 @@ describe.each([["on", "on"], ["accounts", "accounts"], ["unset", undefined]] as 
     expect(JSON.stringify(await client.listTools())).not.toContain("transaction_ids");
   });
 
-  it("answers with the three tables, the layer line and the cost of four", async () => {
-    getTransactionProperties.mockResolvedValueOnce(reply(loaded(), { balance: 96, cost: 4 }));
+  it("prints the sheet as the API gave it, then the layer line and the cost of four", async () => {
+    getTransactionProperties.mockResolvedValueOnce(reply(SHEET, { balance: 96, cost: 4 }));
     const result = await call({ transaction_id: ID });
     expect(result.isError).toBeFalsy();
-    const text = textOf(result);
     expect(getTransactionProperties).toHaveBeenCalledWith(ID, "test-api-key");
-    expect(text).toContain("This transaction has 2 properties; a search_transactions row shows 1 of 2.");
-    for (const name of ["Transakcje:", "Nieruchomości:", "Obiekty:"]) expect(text).toContain(`\n${name}\n|`);
-    expect(text).toContain("| 1/2; 1/4 |");
-    expect(text).toContain(`\nLayer: properties, transaction_id: ${ID}\n---\nAPI tokens: 96 left (cost 4)`);
-    expect(text).not.toContain(SWITCH_DELIVERY_TERM);
-    expect(text).not.toContain("parcel:k-1");
-    expect(text).not.toContain("undefined");
+    expect(textOf(result)).toBe(`${SHEET}\nLayer: properties, transaction_id: ${ID}\n---\nAPI tokens: 96 left (cost 4)`);
   });
 
   it("accepts the camelCase id", async () => {
-    getTransactionProperties.mockResolvedValueOnce(reply(loaded(), { balance: 96, cost: 4 }));
+    getTransactionProperties.mockResolvedValueOnce(reply(SHEET, { balance: 96, cost: 4 }));
     await call({ transactionId: ID });
     expect(getTransactionProperties).toHaveBeenCalledWith(ID, "test-api-key");
   });
 
   it("shows the refund for a transaction whose deed data is not loaded", async () => {
-    getTransactionProperties.mockResolvedValueOnce(reply(notLoaded(), { balance: 100, cost: 4, refunded: 4 }));
+    getTransactionProperties.mockResolvedValueOnce(reply("Deed record of transaction x: not loaded.", { balance: 100, cost: 4, refunded: 4 }));
     const text = textOf(await call({ transaction_id: ID }));
-    expect(text).toContain("is not loaded");
-    expect(text).not.toContain("\nNieruchomości:\n|");
+    expect(text).toContain("not loaded");
     expect(text).toContain("API tokens: 100 left (cost 0, 4 refunded)");
   });
 
   it("shows the refund for an id no transaction has, as an answer and not an error", async () => {
-    getTransactionProperties.mockResolvedValueOnce(reply(null, { balance: 100, cost: 4, refunded: 4 }));
+    getTransactionProperties.mockResolvedValueOnce(reply(NOT_FOUND, { balance: 100, cost: 4, refunded: 4 }));
     const result = await call({ transaction_id: ID });
     expect(result.isError).toBeFalsy();
     const text = textOf(result);
     expect(text).toMatch(/^Transaction id not found: /);
     expect(text).toContain("API tokens: 100 left (cost 0, 4 refunded)");
+  });
+
+  it("reads a locked envelope as before: the not-found sentence, no error", async () => {
+    getTransactionProperties.mockResolvedValueOnce(reply(null, null, true));
+    const result = await call({ transaction_id: ID });
+    expect(result.isError).toBeFalsy();
+    expect(textOf(result)).toBe(`${NOT_FOUND}\nLayer: properties, transaction_id: ${ID}`);
   });
 
   it("rejects a missing or malformed id before the API call", async () => {
@@ -180,6 +150,17 @@ describe.each([["on", "on"], ["accounts", "accounts"], ["unset", undefined]] as 
     expect(result.isError).toBe(true);
     expect(textOf(result)).not.toContain("The properties layer is not available right now");
     expect(captureException).toHaveBeenCalled();
+  });
+  it("turns an API without the route into a plain update message, without flag names and without reporting", async () => {
+    getTransactionProperties.mockRejectedValueOnce(new ApiHttpError("Not found", { status: 404, authMode: "api_key" }));
+    const result = await call({ transaction_id: ID });
+    expect(result.isError).toBe(true);
+    const text = textOf(result);
+    expect(text).toContain("update the Cenogram MCP server or try this one again later");
+    expect(text).toContain("No credit was charged");
+    expect(text).not.toMatch(SWITCH_LEAK_PATTERN);
+    expect(text).not.toMatch(/DEED_|\/properties|route/);
+    expect(captureException).not.toHaveBeenCalled();
   });
 });
 

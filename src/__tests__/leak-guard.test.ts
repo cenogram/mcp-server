@@ -7,7 +7,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { AREA_REPORT_DISABLED_MESSAGE, formatAreaReport, formatAreaReportPending } from "../area-report.js";
 import { fullAreaReport, insufficientAreaReport } from "./fixtures/area-report-sample.js";
-import { GUARD_PATTERN, findGuardToken } from "./guard-tokens.js";
+import { findGuardToken } from "./guard-tokens.js";
 
 // Filesystem leak-guard: this whole directory is copied verbatim to the public repository, and the
 // build keeps whatever the sources say, so a guarded term in a comment, string or description ships.
@@ -96,10 +96,29 @@ function publishedFiles(): string[] {
 
 const offendersIn = (files: string[]): string[] =>
   files
-    .filter((f) => GUARD_PATTERN.test(readFileSync(f, "utf8")))
+    .filter((f) => findGuardToken(readFileSync(f, "utf8")) !== null)
     .map((f) => `${relative(rootDir, f)} (${findGuardToken(readFileSync(f, "utf8"))})`);
 
 describe("leak-guard (published surface)", () => {
+  it("allows the workbook map header and exact link while still blocking provider attribution", () => {
+    const header = Buffer.from("R2VvcG9ydGFs", "base64").toString("utf8");
+    const url = Buffer.from("aHR0cHM6Ly9tYXB5Lmdlb3BvcnRhbC5nb3YucGwvaW1hcC9JbWdwXzIuaHRtbD9pZGVudGlmeVBhcmNlbD0=", "base64").toString("utf8");
+    expect(findGuardToken(`header: "${header}",`)).toBeNull();
+    expect(findGuardToken(`["Cenogram", "${header}", "Uwagi"]`)).toBeNull();
+    expect(findGuardToken(`${header}=${url}<parcel_id>`)).toBeNull();
+    expect(findGuardToken(`Data from ${header}`)).toBe(header);
+    expect(findGuardToken(`["${header}"]`)).toBe(header);
+    expect(findGuardToken(`A, "${header}", B`)).toBe(header);
+    expect(findGuardToken(`// see ${url}`)).toBe(header.toLowerCase());
+    expect(findGuardToken(`Data from "${header}"`)).toBe(header);
+    expect(findGuardToken(`${url}<parcel_id>; data from ${header}`)).toBe(header);
+    expect(findGuardToken(url.replace("mapy.", "other."))).toBe(header.toLowerCase());
+    expect(findGuardToken(`header: "${header}" + " data source",`)).toBe(header);
+    expect(findGuardToken(`${header}=${url}<parcel_id>/extra`)).toBe(header);
+    expect(findGuardToken(`// see "${url}"`)).toBe(header.toLowerCase());
+    expect(findGuardToken(`${url}<parcel_id>suffix`)).toBe(header.toLowerCase());
+  });
+
   it("no guarded term appears in any file that would reach the public repository", () => {
     // Not an allowlist of files we remembered to list: everything a reader of the public
     // repository can open, including configs, scripts and the tests themselves.

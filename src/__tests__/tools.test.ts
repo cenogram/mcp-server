@@ -211,7 +211,7 @@ describe("mapUnitFunction", () => {
 });
 
 describe("mapBuildingType", () => {
-  it("maps named PKOB types to codes", () => {
+  it("maps named building types to codes", () => {
     expect(mapBuildingType("residential")).toBe(110);
     expect(mapBuildingType("office")).toBe(124);
   });

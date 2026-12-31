@@ -246,6 +246,9 @@ export const PLAN_DESIGNATION_SOURCE_NOTE = "as recorded in RCN deed data, not f
 export const PARCEL_INFERRED_NOTE = "parcel inferred, not from the deed; verify";
 export const PARCEL_OTHER_DEED_NOTE = "from another deed on this parcel; verify";
 
+/** Tag for coordinates placed from the address in the deed, not from a parcel or unit (point_source = address). */
+export const POINT_ADDRESS_NOTE = "point from the deed address";
+
 /** Maps ";"-joined designation tokens to labels: first-seen order, duplicates dropped, unknown tokens kept raw. */
 export function formatDesignationTokens(raw: string | string[]): string {
   const tokens = (Array.isArray(raw) ? raw : [raw]).flatMap((r) => r.split(";"));

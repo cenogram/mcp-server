@@ -49,7 +49,7 @@ export interface Transaction {
   property_type: number;
   // Transaction procedure code (TRANSACTION_TYPES) — free market, auction, foreclosure, etc.
   transaction_type?: number | null;
-  // market_type is frequently NULL (not recorded in the deed), so it is nullable, not 0.
+  // A missing market type is null, not 0.
   market_type: number | null;
   price_gross: number | string | null;
   usable_area_m2: number | string | null;
@@ -84,11 +84,14 @@ export interface Transaction {
   // Where parcel_id comes from (open enum): 'rcn' deed, 'rcn_note' RCN record note, 'location' an inferred parcel
   // (not in the deed), 'none'. Absent on an older API.
   parcel_source?: string | null;
+  // Where `centroid` comes from (open enum): 'parcel', 'unit' point, 'address' of the deed, 'none'. Absent on an older API.
+  point_source?: string | null;
   // mpzp_designation = main parcel; mpzp_designations = union over all parcels of the
   // transaction, i.e. what the mpzpDesignation filter matches on. Either may be absent/null.
   mpzp_designation?: string | null;
   mpzp_designations?: string[] | null;
   county_name: string | null;
+  municipality_name?: string | null;
   voivodeship_name: string | null;
   // Share basis: 'fraction' = price reflects a fractional ownership share,
   // excluded from market median. Surfaced per-row so users see which comparables are fractional.

@@ -17,7 +17,7 @@ const SERIES_POINTS_SHOWN = 60;
 const SAFE_UNIT_ID = /^[A-Za-z0-9_-]{4,400}$/;
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 
-const UNITS_CLOSING = "Asking prices from the developer's price list, not transaction prices; do not match a unit to a registered deed.";
+const UNITS_CLOSING = "Asking prices from the developer's price list, not transaction prices; do not match a unit to a registered deed. Most price lists give no availability, so a listed unit may already be sold or reserved.";
 const DERIVED_AREA_NOTE = "Derived m² = worked out by us, not stated by the developer.";
 const EXCLUDED_NOTE = "Excluded from medians = listed here but not counted in the area medians and ranges.";
 
@@ -31,13 +31,14 @@ function investmentIdOf(inv: DeveloperUnitsInvestment | null | undefined): numbe
   return id !== null && Number.isInteger(id) && id > 0 ? id : null;
 }
 
-function investmentLine(inv: DeveloperUnitsInvestment, id: number, what: string, asOf: unknown): string {
+function investmentLine(inv: DeveloperUnitsInvestment, id: number, what: string): string {
   const cells = [`${devText(inv.name) ?? "no investment name in the price list"} (investment_id ${id})`];
   const brand = devText(inv.brand?.name, 60);
   if (brand) cells.push(`brand: ${brand}`);
   const locality = devText(inv.locality, 60);
   if (locality) cells.push(locality);
-  const date = day(asOf);
+  // The corpus-wide as_of is not this investment's date, so it is never used as a fallback.
+  const date = day(inv.price_list_date);
   return `${what} ${cells.join(" | ")}${date ? `; newest price list dated ${date}` : ""}.`;
 }
 
@@ -109,9 +110,9 @@ function unitLine(u: DeveloperUnitRow): { text: string; withId: boolean } {
 
 function pagingLine(res: DeveloperUnitsResponse, id: number): string {
   const { page, limit, total, pages } = res.pagination;
-  if (total === 0) return "No units on offer in the latest price lists of this investment.";
+  if (total === 0) return "No units listed in the latest price lists of this investment.";
   if (res.data.length === 0) {
-    return `Page ${page} is beyond the last page: ${plural(total, "unit")} on offer in ${plural(pages, "page")}. Read ${pages === 1 ? "page=1" : `page=1 to page=${pages}`}.`;
+    return `Page ${page} is beyond the last page: ${plural(total, "unit")} listed in ${plural(pages, "page")}. Read ${pages === 1 ? "page=1" : `page=1 to page=${pages}`}.`;
   }
   const from = (page - 1) * limit + 1;
   const to = from + res.data.length - 1;
@@ -134,7 +135,7 @@ export function formatDeveloperInvestmentUnits(res: DeveloperUnitsResponse): str
   if (!res || id === null || !Array.isArray(res.data) || res.data.some((r) => r == null || typeof r !== "object") || !validPagination(res.pagination)) {
     return DEVELOPER_INVESTMENTS_MALFORMED_MESSAGE;
   }
-  const lines: string[] = [investmentLine(res.investment!, id, "Units on offer in", res.as_of)];
+  const lines: string[] = [investmentLine(res.investment!, id, "Listed units in")];
   const buildings = buildingsLine(res.investment!);
   if (buildings) lines.push(buildings);
   lines.push("", pagingLine(res, id));
@@ -178,7 +179,7 @@ function statusLine(u: DeveloperUnitDetail): string {
   const since = day(u.withdrawn_since);
   if (since || u.status === "withdrawn") return `Status: withdrawn${since ? `, left the price list on ${since}` : ""}. The prices below are the last ones it had.`;
   const status = devText(u.status, 40);
-  return status ? `Status in the price list: ${status}.` : "Status: on offer.";
+  return status ? `Status in the price list: ${status}.` : "Status: not stated in the price list.";
 }
 
 function seriesSummary(h: DeveloperUnitPriceSummary): string {
@@ -200,7 +201,7 @@ export function formatDeveloperInvestmentUnit(res: DeveloperUnitResponse): strin
   if (!res || id === null || !u || typeof u !== "object" || !u.price_history || typeof u.price_history !== "object") return DEVELOPER_INVESTMENTS_MALFORMED_MESSAGE;
 
   const label = devText(u.label, 40);
-  const lines: string[] = [investmentLine(res.investment!, id, `Asking-price history of ${label ? `unit ${label}` : "a unit without a number"} in`, res.as_of)];
+  const lines: string[] = [investmentLine(res.investment!, id, `Asking-price history of ${label ? `unit ${label}` : "a unit without a number"} in`)];
   const where = [devText(u.address, 80), areaCell(u)];
   const rooms = devText(u.rooms, 12);
   if (rooms) where.push(`rooms ${rooms}`);

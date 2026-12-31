@@ -193,9 +193,19 @@ export const GUARD_PATTERN = new RegExp(
   "i",
 );
 
-/** The first guarded term in `text`, or null. Use over a substring loop: it honours boundaries. */
+const [PUBLIC_MAP_HEADER, PUBLIC_MAP_URL] = decode([
+  "R2VvcG9ydGFs",
+  "aHR0cHM6Ly9tYXB5Lmdlb3BvcnRhbC5nb3YucGwvaW1hcC9JbWdwXzIuaHRtbD9pZGVudGlmeVBhcmNlbD0=",
+]) as [string, string];
+// The workbook's public map link and literal column header disclose no data provider.
+const PUBLIC_MAP_LITERALS = new RegExp(
+  `(?<=header:\\s*|\\brow\\[|["']Cenogram["'],\\s*)(["'])${escape(PUBLIC_MAP_HEADER)}\\1(?=\\s*[,\\]])|${escape(PUBLIC_MAP_HEADER)}(?==${escape(PUBLIC_MAP_URL)}<parcel_id>(?:[\\s;"']|$))|${escape(PUBLIC_MAP_URL)}(?=<parcel_id>(?:[\\s;"']|$)|["']\\s*;)`,
+  "gi",
+);
+
+/** Use the same narrow public-link exception for files and runtime descriptions. */
 export const findGuardToken = (text: string): string | null =>
-  text.match(GUARD_PATTERN)?.[0] ?? null;
+  text.replace(PUBLIC_MAP_LITERALS, "").match(GUARD_PATTERN)?.[0] ?? null;
 
 /**
  * Wire-level switch codes that must not reach a user's text. Not part of the scanned groups: the sources

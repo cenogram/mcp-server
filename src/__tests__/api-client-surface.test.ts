@@ -4,9 +4,8 @@ import { describe, it, expect } from "vitest";
 import * as c from "../api-client.js";
 import type {
   ApiResponse, BuildingAgeEstimate, BuildingBreakdownResponse, BuildingBreakdownRow, CompareDemographicsIndicator,
-  CompareEntry, CompareParams, CompareResponse, CorpusCoverage, CreditInfo, DeedRecord, DeedRecordAddress,
-  DeedRecordHeader, DeedRecordObject, DeedRecordProperty, DeedRecordRepresentative, DeedRecordResponse,
-  DeedRecordSource, DemographicsIndicator, DemographicsResponse, DeveloperInvestmentRow, DeveloperInvestmentsResponse,
+  CompareEntry, CompareParams, CompareResponse, CorpusCoverage, CreditInfo, DeedSheetResponse,
+  DemographicsIndicator, DemographicsResponse, DeveloperInvestmentRow, DeveloperInvestmentsResponse,
   DeveloperInvestmentsSummary, DeveloperKindCounts, DeveloperUnitDetail, DeveloperUnitPricePoint,
   DeveloperUnitPriceSummary, DeveloperUnitResponse, DeveloperUnitRow, DeveloperUnitsInvestment, DeveloperUnitsResponse,
   DistrictCoverageGmina, DistrictCoverageItem,
@@ -82,7 +81,6 @@ const EXPECTED: Record<string, Kind> = {
   searchByPolygon: "function",
   compareLocations: "function",
   getBuildingBreakdown: "function",
-  DEED_OBJECT_ID_FIELD: "string",
   getTransactionProperties: "function",
   getTransactionFlood: "function",
   getTransactionHeritage: "function",
@@ -105,9 +103,8 @@ const EXPECTED: Record<string, Kind> = {
 // Compile-time pin: a type missing from the barrel fails tsc (npm run check), not a runtime check.
 export type PinnedTypes = [
   ApiResponse<unknown>, BuildingAgeEstimate, BuildingBreakdownResponse, BuildingBreakdownRow, CompareDemographicsIndicator,
-  CompareEntry, CompareParams, CompareResponse, CorpusCoverage, CreditInfo, DeedRecord, DeedRecordAddress,
-  DeedRecordHeader, DeedRecordObject, DeedRecordProperty, DeedRecordRepresentative, DeedRecordResponse,
-  DeedRecordSource, DemographicsIndicator, DemographicsResponse, DeveloperInvestmentRow, DeveloperInvestmentsResponse,
+  CompareEntry, CompareParams, CompareResponse, CorpusCoverage, CreditInfo, DeedSheetResponse,
+  DemographicsIndicator, DemographicsResponse, DeveloperInvestmentRow, DeveloperInvestmentsResponse,
   DeveloperInvestmentsSummary, DeveloperKindCounts, DeveloperUnitDetail, DeveloperUnitPricePoint,
   DeveloperUnitPriceSummary, DeveloperUnitResponse, DeveloperUnitRow, DeveloperUnitsInvestment, DeveloperUnitsResponse,
   DistrictCoverageGmina, DistrictCoverageItem,
@@ -136,7 +133,7 @@ export type PinnedTypes = [
 
 describe("api-client export surface", () => {
   it("exports exactly the expected runtime names", () => {
-    expect(Object.keys(EXPECTED)).toHaveLength(63);
+    expect(Object.keys(EXPECTED)).toHaveLength(62);
     expect(Object.keys(c).sort()).toEqual(Object.keys(EXPECTED).sort());
   });
 

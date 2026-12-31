@@ -42,16 +42,8 @@ export interface ParcelListRow {
   district: string | null;
   lat: number | null;
   lng: number | null;
-  // The street address held for the parcel. Present on EVERY row, whether or not the request
-  // mentioned an address, so a renderer never has to test which question was asked.
-  //
-  // address_source is the provenance and is never omitted: 'rcn' = the street is the one on record
-  // for this parcel; 'approx_high'/'approx_low' = we worked it out for a parcel the record left
-  // without one, at the stated confidence; 'address_point' = the street search on the record came
-  // back empty and this number was found instead on an official address point that falls inside the
-  // parcel (a deed number, not this one, may still be on record for it); 'none' = we hold no street
-  // either way, and then `street` and `building_number` are both null. Surfaced so an approximated or
-  // address-point street is never quoted as a recorded one.
+  // Address provenance distinguishes recorded, approximate and address-point values.
+  // 'none' means street and building_number are null; do not present other sources as recorded.
   street?: string | null;
   building_number?: string | null;
   address_source?: "rcn" | "approx_high" | "approx_low" | "address_point" | "none" | null;
@@ -221,7 +213,7 @@ export interface ParcelResolveMatch {
 // not_computed = the lookup could not be completed, so nothing is claimed either way
 // (a live confirmation that failed, or a name search too broad to finish). The three are
 // not interchangeable: not_covered asserts an absence, not_computed asserts nothing.
-// as_of = freshness of our cadastral copy (a global value; matches may span areas).
+// as_of = copy date of the matched parcel outlines (the oldest), null when any date is unknown.
 export interface ParcelResolveResponse {
   query: { mode: string; q?: string; parcelId?: string; lat?: number; lng?: number };
   coverage: "covered" | "not_covered" | "not_computed";

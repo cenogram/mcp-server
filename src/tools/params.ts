@@ -52,7 +52,7 @@ export const unitFunctionParam = z.enum(["residential", "commercial", "office", 
   .describe("Unit function; 'unknown' = none recorded (NULL), any other value excludes such rows. Garages only via 'garage'.");
 
 export const buildingTypeParam = z.enum(["residential", "commercial", "industrial", "transport", "office", "warehouse", "education_sports", "farm_utility", "hospital", "other_nonresidential", "unknown"]).optional()
-  .describe("Building type (PKOB); 'unknown' = none recorded (NULL), any other value excludes such rows.");
+  .describe("Building type (KŚT); 'unknown' = none recorded (NULL), any other value excludes such rows.");
 
 export const marketTypeParam = z.enum(["primary", "secondary", "unknown"]).optional()
   .describe("primary (developer) or secondary (resale); 'unknown' = only deeds with no market type recorded. Setting primary or secondary drops records with no market type: most land, some older apartments, and nearly all apartments in a few counties. Set it only when the user asks for one market; if results look low, repeat without it and report how many have no market type. Never present an unclassified record as primary or secondary.");
@@ -122,7 +122,7 @@ export const formatParam = z.enum(["compact", "full"]).optional().describe(
 // Each keeps the 'unknown' / drop-out / "absence is not safety" rule, so none points at another tool.
 export const marketTypeBriefParam = marketTypeParam.describe("primary (developer) or secondary (resale); 'unknown' = only deeds with no market type. Primary or secondary drops records with no market type. Omit unless the user asks for one market.");
 export const unitFunctionBriefParam = unitFunctionParam.describe("Unit function; 'unknown' = none recorded. Garages only via 'garage'.");
-export const buildingTypeBriefParam = buildingTypeParam.describe("Building type (PKOB); 'unknown' = none recorded.");
+export const buildingTypeBriefParam = buildingTypeParam.describe("Building type (KŚT); 'unknown' = none recorded.");
 export const ownershipTypeBriefParam = ownershipTypeParam.describe("Legal right (rodzaj prawa), multi-select; 'unknown' = none recorded.");
 export const transactionTypeBriefParam = transactionTypeParam.describe("Multi-select. For market analysis ALWAYS set it to drop non-market deeds (subsidized, foreclosure, public_purpose); untyped rows drop out unless 'unknown'.");
 export const roomsBriefParam = roomsParam.describe("Rooms (izby), residential units only, multi-select ('8plus' = 8+); 'unknown' = no count or 0.");

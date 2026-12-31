@@ -1,122 +1,23 @@
 // Per-transaction layer endpoints: the deed record plus one breakdown per reference layer
 // (flood, heritage, landslide, nature, transport, permits, subsurface, surroundings, ...).
+import { channelSrc } from "../transport-mode.js";
 import { fetchApi, type ApiResponse } from "./http.js";
 
 // ── Deed record (per-transaction properties, shares, prices and objects) ──────────────
 
-export interface DeedRecordAddress {
-  city: string | null;
-  street: string | null;
-  building_number: string | null;
-}
-
-// Name of the object's register identifier in the answer and in `gated_fields` (`objects.<name>`).
-export const DEED_OBJECT_ID_FIELD = "registry_id";
-
-export interface DeedRecordObject {
-  // Opaque `<kind>:#<n>` when the two id fields are null (not available to this caller).
-  object_key: string;
-  kind: "parcel" | "building" | "unit";
-  [DEED_OBJECT_ID_FIELD]: string | null;
-  parcel_number: string | null;
-  // Precinct name of a parcel; absent from an API that predates the field, null when unavailable or unnamed.
-  precinct_name?: string | null;
-  // Native unit of the source; `area_m2` is the converted value, null when the unit is unknown.
-  area: number | null;
-  area_unit: "m2" | "ha" | null;
-  area_m2: number | null;
-  land_use: string | null;
-  mpzp: string[];
-  building_type: number | null;
-  unit_function: number | null;
-  rooms: number | null;
-  floor: number | null;
-  ancillary_area: number | null;
-  building_usable_area: number | null;
-  price: number | null;
-  vat: number | null;
-  address: DeedRecordAddress | null;
-}
-
-export interface DeedRecordProperty {
-  lp: number;
-  property_type: number | null;
-  ownership_type: number | null;
-  ownership_share: string | null;
-  land_area: number | null;
-  land_area_unit: "m2" | "ha" | null;
-  land_area_unit_basis: "file" | "county_rule";
-  land_area_m2: number | null;
-  // A ha value the API read as m²; absent from an API that predates the field.
-  land_area_m2_assumed?: boolean;
-  property_price: number | null;
-  property_vat: number | null;
-  objects: DeedRecordObject[];
-}
-
-export interface DeedRecordHeader {
-  price_gross: number | null;
-  vat: number | null;
-  transaction_date: string | null;
-  transaction_type: number | null;
-  market_type: number | null;
-  seller_type: number | null;
-  buyer_type: number | null;
-}
-
-export interface DeedRecordSource {
-  // Date the registry data was current.
-  version_date: string;
-}
-
-// Fields of the transaction's search row (database codes); property-level ones describe one property, not the deed's list.
-export interface DeedRecordRepresentative {
-  price_gross: number | null;
-  vat: number | null;
-  transaction_type: number | null;
-  market_type: number | null;
-  seller_type: number | null;
-  buyer_type: number | null;
-  property_type: number | null;
-  ownership_type: number | null;
-  ownership_share: string | null;
-  property_area: number | null;
-  property_price: number | null;
-}
-
-export interface DeedRecord {
-  id: string;
-  source_id: string | null;
-  transaction_number: string | null;
-  // `not_loaded`: the transaction exists but its deed data is not available; header, source and properties are empty.
-  state: "loaded" | "not_loaded";
-  deed: { date: string | null };
-  header: DeedRecordHeader | null;
-  header_mismatch: string[];
-  source: DeedRecordSource | null;
-  property_count: number | null;
-  property_count_basis: "explicit" | "reconstructed" | "uncertain" | null;
-  objects_skipped_count: number;
-  properties: DeedRecordProperty[];
-  // Set only for `not_loaded`, never shaped as a property.
-  representative: DeedRecordRepresentative | null;
-  truncated: boolean;
-  properties_count: number;
-  objects_count: number;
-}
-
-export interface DeedRecordResponse {
-  // null = no such transaction.
-  data: DeedRecord | null;
-  gated_fields: string[];
+// The answer of the properties route as text: the API formats the deed record, this client prints it.
+export interface DeedSheetResponse {
+  // null: no such transaction or a locked answer.
+  data: { sheet: string } | null;
+  locked?: boolean;
 }
 
 // No encodeURIComponent, for the same reason as getBuildingBreakdown: the tool layer validates the id as a UUID.
 export function getTransactionProperties(
   transactionId: string,
   apiKey?: string,
-): Promise<ApiResponse<DeedRecordResponse>> {
-  return fetchApi(`/api/v1/transactions/${transactionId}/properties`, undefined, apiKey);
+): Promise<ApiResponse<DeedSheetResponse>> {
+  return fetchApi(`/api/v1/transactions/${transactionId}/properties/sheet`, { src: channelSrc() }, apiKey);
 }
 
 // ── Flood-zone breakdown (per-transaction, per-parcel) ──────────────
@@ -151,6 +52,8 @@ export interface FloodBreakdownRow {
 export interface FloodBreakdownResponse {
   data: FloodBreakdownRow[];
   truncated: boolean;
+  coverage?: "covered" | "covered_no_data" | "not_covered";
+  parcels_total?: number | null;
 }
 
 // No encodeURIComponent: the tool layer validates transactionId as a UUID (zod regex) before this runs,
@@ -191,6 +94,8 @@ export interface HeritageBreakdownRow {
 export interface HeritageBreakdownResponse {
   data: HeritageBreakdownRow[];
   truncated: boolean;
+  coverage?: "covered" | "covered_no_data" | "not_covered";
+  parcels_total?: number | null;
 }
 
 // ── Landslide-zone breakdown (per-transaction, per-parcel) ──────────
@@ -217,6 +122,8 @@ export interface LandslideBreakdownRow {
 export interface LandslideBreakdownResponse {
   data: LandslideBreakdownRow[];
   truncated: boolean;
+  coverage?: "covered" | "covered_no_data" | "not_covered";
+  parcels_total?: number | null;
 }
 
 // ── Nature (forest amenity + protected-area restriction) breakdown (per-transaction, per-parcel) ──────
@@ -248,22 +155,18 @@ export interface NatureBreakdownRow {
   protected_areas: NatureArea[] | null;
 }
 
-// `coverage` tells an EMPTY response apart from a checked one, and it is the only thing that can:
-// 'covered_no_data' = every linked plot was checked and none has a forest or protected-area signal;
-// 'not_covered' = nothing was checked (no reference data held yet, or a malformed id). Optional because a
-// server predating the field simply omits it; the formatter then hedges rather than picking either reading,
-// since guessing "checked" is the mistake this field exists to stop.
+// Optional fields preserve older servers; an empty list alone cannot establish that all parcels were checked.
 export interface NatureBreakdownResponse {
   data: NatureBreakdownRow[];
   truncated: boolean;
   coverage?: "covered" | "covered_no_data" | "not_covered";
+  parcels_total?: number | null;
 }
 
 // ── Public-transport access breakdown (per-transaction, per-parcel) ─
 
-// One linked parcel's nearest-stop distance + name per mode. Mirrors the /api/transactions/:id/transit row
-// contract. TWO-STATE: a row exists ONLY when at least one mode is within its cap — a null column means no
-// stop of that mode within the cap, NOT "no transit access" (open feeds don't cover every rural gmina).
+// A row requires at least one mode within its distance cap; null means no stop of that mode within its cap,
+// so null must not be interpreted as no transit access.
 export interface TransitBreakdownRow {
   rail_distance_m: number | null;
   rail_stop_name: string | null;
@@ -278,6 +181,8 @@ export interface TransitBreakdownRow {
 export interface TransitBreakdownResponse {
   data: TransitBreakdownRow[];
   truncated: boolean;
+  coverage?: "covered" | "covered_no_data" | "not_covered";
+  parcels_total?: number | null;
 }
 
 // ── Building-permit breakdown (per-transaction, per-parcel) ──────────
@@ -385,6 +290,8 @@ export interface SubsurfaceBreakdownRow {
 export interface SubsurfaceBreakdownResponse {
   data: SubsurfaceBreakdownRow[];
   truncated: boolean;
+  coverage?: "covered" | "covered_no_data" | "not_covered";
+  parcels_total?: number | null;
 }
 
 // No encodeURIComponent: transactionId is zod-validated as a UUID at the tool layer (see above).

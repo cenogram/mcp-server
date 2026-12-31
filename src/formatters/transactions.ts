@@ -120,9 +120,9 @@ function formatAddressSuggestions(res: TransactionsResponse): string {
   return lines.join("\n");
 }
 
-// The parcelId filter sees one parcel per deed, so an empty answer must not read as "never sold".
+// Recorded parcel links may be incomplete, so an empty answer must not read as "never sold".
 export const PARCEL_ID_EMPTY_NOTE =
-  "\n\nparcelId matches only the deed's main parcel; a sale recorded under another parcel of the same deed is not found this way. An empty answer does not show that no sale took place.";
+  "\n\nparcelId searches existing recorded parcel links and the representative parcel. An empty answer does not prove that no sale took place or that the recorded links are complete.";
 
 function emptyTransactionsMessage(rawSuggestions: string[] | undefined, location?: string): string {
   const asked = typeof location === "string" ? sanitizeInput(location, ECHO_MAX_CHARS) : "";

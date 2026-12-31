@@ -9,6 +9,7 @@
       "building_number": "3",
       "building_storeys": 8,
       "building_type": 110,
+      "building_type_source": "linked",
       "buyer_type": 3,
       "centroid": {
         "coordinates": [
@@ -41,6 +42,7 @@
       "market_type": 2,
       "mpzp_designation": null,
       "mpzp_designations": null,
+      "municipality_name": null,
       "ownership_share": "159/30686",
       "ownership_type": 6,
       "parcel_area": "4012.00",
@@ -50,6 +52,7 @@
       "parcel_id": "996701_8.1113.122",
       "parcel_number": "122",
       "parcel_source": "rcn",
+      "point_source": "parcel",
       "price_gross": "15000.00",
       "price_m2_amount": null,
       "price_m2_amount_basis": null,
@@ -86,6 +89,7 @@
       "building_number": null,
       "building_storeys": null,
       "building_type": null,
+      "building_type_source": null,
       "buyer_type": 3,
       "centroid": {
         "coordinates": [
@@ -120,6 +124,7 @@
       "mpzp_designations": [
         "brakMPZPLubWZ"
       ],
+      "municipality_name": null,
       "ownership_share": "1/1",
       "ownership_type": 1,
       "parcel_area": "200.00",
@@ -130,6 +135,7 @@
       "parcel_id": "996801_1.0010.4304",
       "parcel_number": "4304",
       "parcel_source": "rcn",
+      "point_source": "parcel",
       "price_gross": "31000.00",
       "price_m2_amount": "31000.00",
       "price_m2_amount_basis": "deed",
@@ -164,6 +170,7 @@
       "building_number": null,
       "building_storeys": null,
       "building_type": null,
+      "building_type_source": null,
       "buyer_type": 3,
       "centroid": {
         "coordinates": [
@@ -198,6 +205,7 @@
       "mpzp_designations": [
         "brakMPZPLubWZ"
       ],
+      "municipality_name": null,
       "ownership_share": "1/1",
       "ownership_type": 1,
       "parcel_area": "100.00",
@@ -208,6 +216,7 @@
       "parcel_id": "996801_1.0010.4303/11",
       "parcel_number": "4303/11",
       "parcel_source": "rcn",
+      "point_source": "parcel",
       "price_gross": "20184.30",
       "price_m2_amount": "20184.30",
       "price_m2_amount_basis": "deed",
@@ -242,6 +251,7 @@
       "building_number": null,
       "building_storeys": null,
       "building_type": null,
+      "building_type_source": null,
       "buyer_type": null,
       "centroid": {
         "coordinates": [
@@ -274,6 +284,7 @@
       "market_type": null,
       "mpzp_designation": null,
       "mpzp_designations": null,
+      "municipality_name": null,
       "ownership_share": null,
       "ownership_type": null,
       "parcel_area": "640.00",
@@ -283,6 +294,7 @@
       "parcel_id": "996701_8.0605.31",
       "parcel_number": "31",
       "parcel_source": "rcn",
+      "point_source": "parcel",
       "price_gross": "450000.00",
       "price_m2_amount": "450000.00",
       "price_m2_amount_basis": "deed",
@@ -319,6 +331,7 @@
       "building_number": "54",
       "building_storeys": null,
       "building_type": null,
+      "building_type_source": null,
       "buyer_type": 3,
       "centroid": {
         "coordinates": [
@@ -351,6 +364,7 @@
       "market_type": 1,
       "mpzp_designation": null,
       "mpzp_designations": null,
+      "municipality_name": null,
       "ownership_share": "1/1",
       "ownership_type": 6,
       "parcel_area": null,
@@ -360,6 +374,7 @@
       "parcel_id": null,
       "parcel_number": null,
       "parcel_source": "none",
+      "point_source": "unit",
       "price_gross": "520000.00",
       "price_m2_amount": "520000.00",
       "price_m2_amount_basis": "deed",
@@ -394,6 +409,7 @@
       "building_number": null,
       "building_storeys": null,
       "building_type": null,
+      "building_type_source": null,
       "buyer_type": 3,
       "centroid": {
         "coordinates": [
@@ -428,6 +444,7 @@
       "mpzp_designations": [
         "brakMPZPLubWZ"
       ],
+      "municipality_name": null,
       "ownership_share": "1/1",
       "ownership_type": 1,
       "parcel_area": "17900.00",
@@ -437,6 +454,7 @@
       "parcel_id": "996702_2.0001.23",
       "parcel_number": "23",
       "parcel_source": "rcn",
+      "point_source": "parcel",
       "price_gross": "179000.00",
       "price_m2_amount": "179000.00",
       "price_m2_amount_basis": "deed",
@@ -471,6 +489,7 @@
       "building_number": "9",
       "building_storeys": 1,
       "building_type": 110,
+      "building_type_source": "linked",
       "buyer_type": 3,
       "centroid": {
         "coordinates": [
@@ -503,6 +522,7 @@
       "market_type": 1,
       "mpzp_designation": null,
       "mpzp_designations": null,
+      "municipality_name": null,
       "ownership_share": "1/1",
       "ownership_type": 6,
       "parcel_area": "2530.00",
@@ -512,6 +532,7 @@
       "parcel_id": "996701_8.0605.27",
       "parcel_number": "27",
       "parcel_source": "rcn",
+      "point_source": "parcel",
       "price_gross": "1087820.00",
       "price_m2_amount": "1087820.00",
       "price_m2_amount_basis": "deed",
@@ -546,6 +567,7 @@
       "building_number": "56B",
       "building_storeys": 2,
       "building_type": 127,
+      "building_type_source": "linked",
       "buyer_type": 3,
       "centroid": {
         "coordinates": [
@@ -580,6 +602,7 @@
       "mpzp_designations": [
         "terenZabudowyUslugowej"
       ],
+      "municipality_name": null,
       "ownership_share": "1/1",
       "ownership_type": 1,
       "parcel_area": "410.00",
@@ -589,6 +612,7 @@
       "parcel_id": "996704_1.0003.9",
       "parcel_number": "9",
       "parcel_source": "rcn",
+      "point_source": "parcel",
       "price_gross": "880000.00",
       "price_m2_amount": "880000.00",
       "price_m2_amount_basis": "deed",
@@ -623,6 +647,7 @@
       "building_number": "52C",
       "building_storeys": null,
       "building_type": 110,
+      "building_type_source": "linked",
       "buyer_type": 3,
       "centroid": {
         "coordinates": [
@@ -655,6 +680,7 @@
       "market_type": 1,
       "mpzp_designation": null,
       "mpzp_designations": null,
+      "municipality_name": null,
       "ownership_share": "1/1",
       "ownership_type": 1,
       "parcel_area": "274.00",
@@ -664,6 +690,7 @@
       "parcel_id": "996701_8.1631.18/6",
       "parcel_number": "18/6",
       "parcel_source": "rcn",
+      "point_source": "parcel",
       "price_gross": "1500000.00",
       "price_m2_amount": "1500000.00",
       "price_m2_amount_basis": "deed",
@@ -698,6 +725,7 @@
       "building_number": null,
       "building_storeys": null,
       "building_type": null,
+      "building_type_source": null,
       "buyer_type": 3,
       "centroid": {
         "coordinates": [
@@ -730,6 +758,7 @@
       "market_type": 2,
       "mpzp_designation": null,
       "mpzp_designations": null,
+      "municipality_name": null,
       "ownership_share": "1/1",
       "ownership_type": 1,
       "parcel_area": "2400",
@@ -739,6 +768,7 @@
       "parcel_id": "996702_2.0002.55",
       "parcel_number": "55",
       "parcel_source": "rcn",
+      "point_source": "parcel",
       "price_gross": "360000.00",
       "price_m2_amount": "360000.00",
       "price_m2_amount_basis": "deed",
@@ -773,6 +803,7 @@
       "building_number": null,
       "building_storeys": null,
       "building_type": null,
+      "building_type_source": null,
       "buyer_type": 3,
       "centroid": {
         "coordinates": [
@@ -805,6 +836,7 @@
       "market_type": null,
       "mpzp_designation": null,
       "mpzp_designations": null,
+      "municipality_name": null,
       "ownership_share": null,
       "ownership_type": 1,
       "parcel_area": "3000.00",
@@ -814,6 +846,7 @@
       "parcel_id": "996702_2.0001.24",
       "parcel_number": "24",
       "parcel_source": "rcn",
+      "point_source": "parcel",
       "price_gross": "95000.00",
       "price_m2_amount": "95000.00",
       "price_m2_amount_basis": "deed",
@@ -851,6 +884,7 @@
       "building_number": null,
       "building_storeys": null,
       "building_type": null,
+      "building_type_source": null,
       "buyer_type": 3,
       "centroid": null,
       "city": null,
@@ -877,6 +911,7 @@
       "market_type": 2,
       "mpzp_designation": null,
       "mpzp_designations": null,
+      "municipality_name": null,
       "ownership_share": "1/1",
       "ownership_type": 1,
       "parcel_area": "2100.00",
@@ -886,6 +921,7 @@
       "parcel_id": "996901_2.0007.15",
       "parcel_number": "15",
       "parcel_source": "rcn",
+      "point_source": "none",
       "price_gross": "84000.00",
       "price_m2_amount": "84000.00",
       "price_m2_amount_basis": "deed",
@@ -920,6 +956,7 @@
       "building_number": null,
       "building_storeys": null,
       "building_type": null,
+      "building_type_source": null,
       "buyer_type": 3,
       "centroid": {
         "coordinates": [
@@ -956,6 +993,7 @@
         "terenDrogWewnetrznych",
         "terenRolniczy"
       ],
+      "municipality_name": null,
       "ownership_share": "1/50",
       "ownership_type": 1,
       "parcel_area": "3432.00",
@@ -965,6 +1003,7 @@
       "parcel_id": "996703_2.0004.555/2",
       "parcel_number": "555/2",
       "parcel_source": "rcn",
+      "point_source": "parcel",
       "price_gross": "722380.00",
       "price_m2_amount": "722380.00",
       "price_m2_amount_basis": "deed",
@@ -1001,6 +1040,7 @@
       "building_number": null,
       "building_storeys": null,
       "building_type": null,
+      "building_type_source": null,
       "buyer_type": null,
       "centroid": {
         "coordinates": [
@@ -1036,6 +1076,7 @@
         "budownictwoMieszkanioweJednorodzinne",
         "terenZabudowyUslugowej"
       ],
+      "municipality_name": null,
       "ownership_share": null,
       "ownership_type": null,
       "parcel_area": "1896.00",
@@ -1045,6 +1086,7 @@
       "parcel_id": "996705_4.0010.35/11",
       "parcel_number": "35/11",
       "parcel_source": "rcn",
+      "point_source": "parcel",
       "price_gross": null,
       "price_m2_amount": null,
       "price_m2_amount_basis": null,
@@ -1079,6 +1121,7 @@
       "building_number": null,
       "building_storeys": null,
       "building_type": null,
+      "building_type_source": null,
       "buyer_type": 3,
       "centroid": {
         "coordinates": [
@@ -1111,6 +1154,7 @@
       "market_type": null,
       "mpzp_designation": null,
       "mpzp_designations": null,
+      "municipality_name": null,
       "ownership_share": "1/1",
       "ownership_type": 1,
       "parcel_area": "803.00",
@@ -1120,6 +1164,7 @@
       "parcel_id": "996702_4.0021.682",
       "parcel_number": "682",
       "parcel_source": "rcn",
+      "point_source": "parcel",
       "price_gross": "500000.00",
       "price_m2_amount": "500000.00",
       "price_m2_amount_basis": "deed",

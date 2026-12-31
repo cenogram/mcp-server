@@ -53,13 +53,12 @@ export type {
   SpatialSearchResponse,
 } from "./api-client/spatial-compare.js";
 export {
-  DEED_OBJECT_ID_FIELD, getTransactionFarmland, getTransactionFlood, getTransactionHeritage, getTransactionLandslide,
+  getTransactionFarmland, getTransactionFlood, getTransactionHeritage, getTransactionLandslide,
   getTransactionNature, getTransactionPermits, getTransactionPlanning, getTransactionProperties, getTransactionRoads,
   getTransactionSubsurface, getTransactionSurroundings, getTransactionTransit,
 } from "./api-client/tx-layers.js";
 export type {
-  DeedRecord, DeedRecordAddress, DeedRecordHeader, DeedRecordObject, DeedRecordProperty, DeedRecordRepresentative,
-  DeedRecordResponse, DeedRecordSource, FarmlandResponse, FarmlandRow, FloodBreakdownResponse, FloodBreakdownRow,
+  DeedSheetResponse, FarmlandResponse, FarmlandRow, FloodBreakdownResponse, FloodBreakdownRow,
   FloodScenario, HeritageBreakdownResponse, HeritageBreakdownRow, HeritageSite, LandslideBreakdownResponse,
   LandslideBreakdownRow, LandslideZone, NatureArea, NatureBreakdownResponse, NatureBreakdownRow, PermitRecord,
   PermitsResponse, PlanningResponse, PlanningRow, RoadsBreakdownResponse, RoadsBreakdownRow,
