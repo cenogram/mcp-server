@@ -297,7 +297,8 @@ export function registerTransactionTools(server: McpServer, apiKey?: string): vo
 
 server.tool(
   "search_transactions",
-  `Find individual Polish real-estate transactions from the national RCN registry (9M+ notarial deeds, not asking prices) by place, property type, price, area, date or street. Returns address, date, price, area, price/m² and property type.
+  `Use for what flats, houses, plots, offices and halls sold for in Poland (po ile mieszkania, domy, działki; ceny transakcyjne, transakcje porównawcze). Sold by a developer: marketType="primary".
+Find individual Polish real-estate transactions from the national RCN registry (9M+ notarial deeds, not asking prices) by place, property type, price, area, date or street. Returns address, date, price, area, price/m² and property type.
 Resolve the place first: list_locations(search=...), then pass its TERYT code as teryt= (exact match). location= takes a city name or a name list_locations flags rcn_district; a guessed name returns no rows.
 Neighborhoods (osiedla) are not TERYT districts: pass latitude + longitude (+ radiusKm, default 2) instead of a place. Radius 0.3-0.5 km for a street, 0.5-1 km for a neighborhood, 2-5 km for a city area; the area is a bounding box, so corners extend beyond radiusKm. Take coordinates from the user, never invent them. A point excludes location, teryt, street, buildingNumber and parcelId, and is sorted by date only (pages 1-10).
 For an exact boundary pass polygon instead of a place or a point: rows only (no summary), newest first, pages 1-20, costs 5 API tokens. location (as district) and street narrow it; teryt, parcelId, buildingNumber, summaryOnly, groupBy, flood/heritage/landslide filters, sort and order are refused. For the land plots inside a shape (not deeds) pass the same polygon to list_parcels_in_area.

@@ -321,27 +321,39 @@ describe("api-client", () => {
     expect((err as InstanceType<typeof ApiHttpError>).mode).toBe("feature-disabled");
   });
 
-  it("getTransactionProperties reads the per-transaction properties route and returns the body as is", async () => {
+  it("getTransactionProperties reads the text route with the channel tag and returns the body as is", async () => {
     const id = "0a1b2c3d-0000-4000-8000-000000000001";
-    const body = { data: { id, state: "not_loaded", properties: [] }, gated_fields: ["objects.registry_id"] };
+    const body = { data: { sheet: "Deed record of transaction x" } };
     mockFetch.mockResolvedValueOnce({ ok: true, json: () => Promise.resolve(body) });
 
     const { getTransactionProperties } = await import("../api-client.js");
     const res = await getTransactionProperties(id, `cngrm_${"a".repeat(32)}`);
 
     const url = new URL(mockFetch.mock.calls[0]![0] as string);
-    expect(url.pathname).toBe(`/api/v1/transactions/${id}/properties`);
-    expect(url.search).toBe("");
+    expect(url.pathname).toBe(`/api/v1/transactions/${id}/properties/sheet`);
+    expect(url.search).toBe("?src=mcpstdio");
     expect(mockFetch.mock.calls[0]![1]).not.toHaveProperty("method");
     expect(res.data).toEqual(body);
   });
 
-  it("getTransactionProperties: an unknown transaction comes back as null data, not an error", async () => {
-    mockFetch.mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ data: null, gated_fields: [] }) });
+  it("getTransactionProperties tags the request mcphttp on the HTTP transport", async () => {
+    mockFetch.mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ data: null }) });
+    process.env.MCP_TRANSPORT = "http";
+    try {
+      const { getTransactionProperties } = await import("../api-client.js");
+      await getTransactionProperties("0a1b2c3d-0000-4000-8000-000000000004");
+    } finally {
+      delete process.env.MCP_TRANSPORT;
+    }
+    expect(new URL(mockFetch.mock.calls[0]![0] as string).search).toBe("?src=mcphttp");
+  });
+
+  it("getTransactionProperties: an unknown transaction comes back as a sheet answer, not an error", async () => {
+    mockFetch.mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ data: { sheet: "Transaction id not found" } }) });
 
     const { getTransactionProperties } = await import("../api-client.js");
     const res = await getTransactionProperties("0a1b2c3d-0000-4000-8000-000000000002");
-    expect(res.data).toEqual({ data: null, gated_fields: [] });
+    expect(res.data).toEqual({ data: { sheet: "Transaction id not found" } });
   });
 
   it("getTransactionProperties: a 503 body keeps its mode on the error", async () => {

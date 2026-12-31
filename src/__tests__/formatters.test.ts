@@ -1160,7 +1160,7 @@ describe("formatPermitsInArea", () => {
     const out = formatPermitsInArea(base);
     expect(out).toContain("within 2 km of 52.0928, 21.0225");
     expect(out).toContain("cases dated from 2024-10-16");
-    expect(out).toContain("Parcels we hold in this circle: 4,821");
+    expect(out).toContain("Parcels we hold in this circle: 4,821.");
     expect(out).toContain("near-complete but not the whole cadastral register, coverage measured 2026-09-01");
     expect(out).toContain("Source data last refreshed 2026-10-10; newest decision in the circle 2026-09-28.");
     expect(out).toContain("Matched cases: 2");
@@ -1214,8 +1214,60 @@ describe("formatPermitsInArea", () => {
     });
     expect(out).toContain("Parcels we hold in this circle: 0");
     expect(out).toContain("no data for this area, not an absence of permits");
+    expect(out).toContain("For these dates and works type that is no data for this area");
     expect(out).toContain("we hold no parcel data for this circle");
     expect(out).not.toContain("No cases matched in this window");
+  });
+
+  it.each([
+    ["kept", { categories: ["XXX"] }],
+    ["removed", { exclude_categories: ["XIII"] }],
+  ])("zero parcels and every case cut by a category filter (%s): no match, never 'no data'", (_name, filter) => {
+    const out = formatPermitsInArea({
+      ...base, query: { ...base.query, ...filter }, data: [], aggregate: { case_count: 0, by_year: [] }, parcels_in_radius: 0,
+    });
+    expect(out).toContain("No case matched these filters; without the category filter there may be cases here.");
+    expect(out).toContain("No cases listed: nothing matched these filters.");
+    expect(out).not.toContain("no data for this area");
+    expect(out).not.toContain("we hold no parcel data");
+  });
+
+  it("zero parcels with a recovered case: lists it and never calls the area empty of data", () => {
+    const out = formatPermitsInArea({
+      ...base,
+      data: [{ ...base.data[0]!, distance_m: 40, parcel_location_source: "permit_register" }],
+      aggregate: { ...base.aggregate!, case_count: 1 },
+      parcels_in_radius: 0,
+    });
+    expect(out).toContain("Parcels we hold in this circle: 0. The matched cases were located by the parcel number in their application.");
+    expect(out).not.toContain("no data for this area");
+    expect(out).toContain("1. ~40 m | permit");
+    expect(out).toContain("[located by the parcel number in the application; the number may be out of date]");
+  });
+
+  it("zero parcels with counted cases but no list (aggregateOnly or a last page) is not 'no data' either", () => {
+    const out = formatPermitsInArea({
+      ...base, query: { ...base.query, aggregate_only: true }, data: [], parcels_in_radius: 0,
+    });
+    expect(out).not.toContain("no data for this area");
+    expect(out).not.toContain("we hold no parcel data");
+    expect(out).toContain("The case list was not requested");
+  });
+
+  it("tags only the rows located otherwise than by the cadastre", () => {
+    const row = base.data[0]!;
+    const out = formatPermitsInArea({
+      ...base,
+      data: [
+        { ...row, address_street: "ul. A", parcel_location_source: "cadastre" },
+        { ...row, address_street: "ul. B", parcel_location_source: "sheet_inferred" },
+        { ...row, address_street: "ul. C", parcel_location_source: "some_future_value" },
+        { ...row, address_street: "ul. D" },
+      ],
+    });
+    const lineOf = (street: string) => out.split("\n").find((l) => l.includes(street))!;
+    expect(lineOf("ul. B")).toContain("[location inferred: number filed without its sheet; verify]");
+    for (const street of ["ul. A", "ul. C", "ul. D"]) expect(lineOf(street)).not.toContain("[");
   });
 
   it("truncated: says how many of the matched cases are shown and that the table counts all of them", () => {
@@ -1918,10 +1970,10 @@ describe("formatNatureBreakdown", () => {
     expect(result).toContain("never a statement that building is allowed");
   });
 
-  it("empty + not_covered → 'nothing was checked', and NEVER the settled negative", () => {
+  it("empty + not_covered does not claim that every parcel was checked", () => {
     const result = formatNatureBreakdown({ data: [], truncated: false, coverage: "not_covered" });
-    expect(result).toContain("nothing was checked");
-    expect(result).toContain("NOT a finding");
+    expect(result).toContain("We could not confirm that every parcel linked to this transaction was checked");
+    expect(result).toContain("not proof that nothing is there");
     // The exact sentence the endpoint used to emit for an unchecked layer. Its absence is the whole fix:
     // an empty source must not be rendered as a verified absence of forest or protection.
     expect(result).not.toContain("No forest within 2 km and no protected natural area overlaps");
@@ -2509,10 +2561,19 @@ describe("clean land render — (b) deed grouping (list only)", () => {
     expect(formatTransactionList(listOf([a, b]))).not.toContain("likely one deed");
   });
 
-  it("falls back to county|district|date|price when no number", () => {
+  it("flags related deed rows when the deed number is absent", () => {
     const a: Transaction = { ...landTx, id: "a", parcel_id: "1.A" };
     const b: Transaction = { ...landTx, id: "b", parcel_id: "1.B" };
     expect(formatTransactionList(listOf([a, b]))).toContain("likely one deed with 1 other record(s)");
+  });
+
+  it("still groups the rows of one deed by the fallback key when the number is null", () => {
+    // The API answers null for a number it does not publish.
+    const a: Transaction = { ...landTx, id: "a", parcel_id: "1.A", transaction_number: null };
+    const b: Transaction = { ...landTx, id: "b", parcel_id: "1.B", transaction_number: null };
+    const other: Transaction = { ...landTx, id: "c", parcel_id: "1.C", transaction_number: null, price_gross: 1 };
+    const result = formatTransactionList(listOf([a, b, other]));
+    expect(result.match(/likely one deed with 1 other record\(s\)/g) ?? []).toHaveLength(2);
   });
 
   it("does not group units (property_type 4) or single rows", () => {
@@ -5284,7 +5345,7 @@ describe("formatParcelReport", () => {
     const out = formatParcelReport(makeReport());
     expect(out).toContain("Parcel report: 141201_1.0001.123/4");
     expect(out).toContain("Śródmieście, Warszawa, mazowieckie");
-    expect(out).toContain("Core: covered (as of 2026-05-01)");
+    expect(out).toContain("Core: covered (cadastral copy as of 2026-05-01)");
     // Four-state explicit per layer.
     expect(out).toContain("Flood risk: covered — medium risk, 40% of the parcel in the mapped zone");
     expect(out).toContain("Heritage listing: covered_no_data (checked — nothing found)");
@@ -6011,7 +6072,7 @@ describe("formatParcelReport", () => {
     const CORE = [
       "Śródmieście, Warszawa, mazowieckie",
       "Area: 850 m² | Land use: B (RCN land-use group, not a planning designation)",
-      "Core: covered (as of 2026-05-01)",
+      "Core: covered (cadastral copy as of 2026-05-01)",
       "",
       "Section:",
     ];
@@ -6901,7 +6962,7 @@ describe("compact rows", () => {
 
   it("renders one labelled line with date, type, market, price, area, price/m², short address, location, parcel_id and id", () => {
     expect(mainLine(compact({}))).toBe(
-      `1. 2024-11-15 | Unit/Apartment | Secondary market | Price: ${formatPLN(890000)} | Area: ${formatArea(62.5)} | Price/m²: ${formatPLN(14240)}` +
+      `1. 2024-11-15 | Unit/Apartment | Secondary market | Function: Residential | Price: ${formatPLN(890000)} | Area: ${formatArea(62.5)} | Price/m²: ${formatPLN(14240)}` +
       " | ul. Puławska 15, Mokotów | 52.2317,21.0060 | parcel_id: 146509_8.0501.12 | id: 1",
     );
   });
@@ -7118,7 +7179,7 @@ describe("shared values header on search rows", () => {
     it(`${path}: uniform rows hoist type, transaction, market and district into one header`, () => {
       const txs = [{ ...sampleTx, transaction_type: 1 }, { ...second, transaction_type: 1 }];
       const text = render(txs);
-      expect(header(text)).toBe("All displayed rows: Unit/Apartment | Transaction: Free market | Secondary market | district: Mokotów");
+      expect(header(text)).toBe("All displayed rows: Unit/Apartment | Transaction: Free market | Secondary market | district: Mokotów | Function: Residential");
       expect(row(text, 1)).not.toContain("Unit/Apartment");
       expect(row(text, 1)).not.toContain("Secondary market");
       expect(row(text, 1)).toContain("| ul. Puławska 15 |");
@@ -7138,7 +7199,7 @@ describe("shared values header on search rows", () => {
 
     it(`${path}: a value missing on some rows is not hoisted`, () => {
       const text = render([sampleTx, { ...second, district: null, city: null }]);
-      expect(header(text)).toBe("All displayed rows: Unit/Apartment | Secondary market");
+      expect(header(text)).toBe("All displayed rows: Unit/Apartment | Secondary market | Function: Residential");
       expect(row(text, 1)).toContain("ul. Puławska 15, Mokotów");
     });
 
@@ -7257,7 +7318,7 @@ describe("formatDeveloperInvestments", () => {
     investment_id: 41, name: "Osiedle Zielone", brand: { id: "zielone", name: "Zielone Domy" },
     companies: [{ name: "Zielone Domy Sp. z o.o.", legal_form: "spzoo", nip: "5252525252", krs: "0000000002" }],
     locality: "Kraków", street: "Złota", centroid: [19.94512, 50.06143] as [number, number], distance_m: 320,
-    addresses_in_area: 2, addresses_total: 3, first_seen: "2025-03-01", last_seen: "2026-10-30",
+    addresses_in_area: 2, addresses_total: 3, first_seen: "2025-03-01", last_seen: "2026-11-02", price_list_date: "2026-10-30",
     n_units: 48, units_by_kind: { flat: 40, house: 0, unknown: 8 }, pm2_median: 15300.37, pm2_min: 13900, pm2_max: 17250,
   };
   const base: DeveloperInvestmentsResponse = {
@@ -7283,7 +7344,7 @@ describe("formatDeveloperInvestments", () => {
   it("leads with the area summary (counts, kinds, prices, unit areas), then the table, then the closing sentence", () => {
     const out = formatDeveloperInvestments(base);
     expect(out).toContain("Kraków (teryt 1261); newest price list dated 2026-10-30");
-    expect(out).toContain("Area summary over all 5 investments in the area (not only this page): 210 units on offer (flats 190, houses 10, kind not stated 10).");
+    expect(out).toContain("Area summary over all 5 investments in the area (not only this page): 210 units listed (flats 190, houses 10, kind not stated 10).");
     expect(out).toContain("Prices: median 14,851 PLN/m² across 11 priced addresses; range 9,800-21,400 PLN/m²; unit prices 289,000-2,450,000 PLN.");
     expect(out).toContain("Unit areas (180 units with an area): under 40 m²: 20, 40-60 m²: 100, 60-80 m²: 60.");
     expect(out.indexOf("Area summary")).toBeLessThan(out.indexOf("Investments, most units first"));
@@ -7345,6 +7406,20 @@ describe("formatDeveloperInvestments", () => {
       expect(registry).not.toContain("First price list =");
     });
 
+    it("uses the price-list date without a first date, and labels last-seen fallbacks", () => {
+      const dated = formatDeveloperInvestments({ ...base, data: [{ ...priced, first_seen: null }] });
+      expect(dated).toContain("price list dated 2026-10-30");
+      expect(dated).not.toContain("last seen 2026-11-02");
+      const missing = formatDeveloperInvestments({ ...base, data: [{ ...priced, price_list_date: null }] });
+      expect(missing).toContain("last seen 2026-11-02");
+      expect(missing).not.toContain("latest 2026-11-02");
+      expect(missing).not.toContain("First price list =");
+      const older = { ...priced, price_list_date: undefined, last_seen: null };
+      const undated = formatDeveloperInvestments({ ...base, data: [older] });
+      expect(undated).not.toContain("last seen");
+      expect(undated).not.toContain("First price list =");
+    });
+
     it("prints the unit mix in one line, skips empty buckets and shows a median only when the service has one", () => {
       const out = formatDeveloperInvestments({ ...base, data: [priced] });
       expect(out).toContain("unit mix: under 40 m²: 12 (median 16,000 PLN/m², unit price 560,000 PLN); 40-60 m²: 20 (median 15,100 PLN/m², unit price 760,000 PLN); 60-80 m²: 2; areas 30 stated, 4 derived, 3 unknown");
@@ -7380,13 +7455,13 @@ describe("formatDeveloperInvestments", () => {
     const out = formatDeveloperInvestments({ ...base, query: { ...base.query, location: null, resolved_teryt: null, lat: 50.06, lng: 19.94, radius_km: 1.5 } });
     expect(out).toContain("within 1.5 km of 50.06, 19.94");
     expect(out).toContain("Investments, nearest first");
-    expect(out).toContain("1. Osiedle Zielone (investment_id 41) | brand: Zielone Domy | company: Zielone Domy Sp. z o.o. (NIP 5252525252, KRS 0000000002) | Złota, Kraków | 48 units on offer (flats 40, kind not stated 8) | median 15,300 PLN/m² (range 13,900-17,250) | in price lists 2025-03-01 to 2026-10-30 | 2 of 3 addresses in the area | ~320 m from the centre | centre 50.06143, 19.94512");
+    expect(out).toContain("1. Osiedle Zielone (investment_id 41) | brand: Zielone Domy | company: Zielone Domy Sp. z o.o. (NIP 5252525252, KRS 0000000002) | Złota, Kraków | 48 units listed (flats 40, kind not stated 8) | median 15,300 PLN/m² (range 13,900-17,250) | in price lists 2025-03-01 to 2026-10-30 | 2 of 3 addresses in the area | ~320 m from the centre | centre 50.06143, 19.94512");
   });
 
   it("prints the page link after the address when the entry has one", () => {
     const url = "https://cenogram.pl/deweloperzy/krakow/osiedle-zielone-2";
     const out = formatDeveloperInvestments({ ...base, data: [{ ...row, card_url: url }] });
-    expect(out).toContain(`| Złota, Kraków | page: ${url} | 48 units on offer`);
+    expect(out).toContain(`| Złota, Kraków | page: ${url} | 48 units listed`);
   });
 
   it("prints no page cell for a null or missing card_url", () => {
@@ -7579,12 +7654,12 @@ describe("formatDeveloperInvestments", () => {
     expect(out).toContain("Area note: Gmina X (code 1261) answered for its county");
   });
 
-  it("prints a company only for the verified legal forms spzoo, sa and psa", () => {
+  it("prints a company only for the verified legal forms spzoo, sa, psa and spoldzielnia", () => {
     const company = { name: "Acme", nip: "5252525252", krs: "0000000002" };
-    for (const form of ["spzoo", "sa", "psa"]) {
+    for (const form of ["spzoo", "sa", "psa", "spoldzielnia"]) {
       expect(formatDeveloperInvestments({ ...base, data: [{ ...row, companies: [{ ...company, legal_form: form }] }] })).toContain("company: Acme (NIP 5252525252, KRS 0000000002)");
     }
-    for (const form of ["jdg", "sp_j", "", "SPZOO"]) {
+    for (const form of ["jdg", "sc", "spk", "other", "fundacja", "sp_j", "", "SPZOO"]) {
       expect(formatDeveloperInvestments({ ...base, data: [{ ...row, companies: [{ ...company, legal_form: form }] }] })).not.toContain("company:");
     }
     const mixed = formatDeveloperInvestments({ ...base, data: [{ ...row, companies: [{ ...company, legal_form: "jdg" }, { ...company, name: "Beta", legal_form: "sa" }] }] });
@@ -7620,11 +7695,25 @@ describe("formatDeveloperInvestments", () => {
 describe("formatDeveloperInvestmentUnits", () => {
   it("prints one line per unit with label, address, area and its source, rooms, floor, prices and the price movement", () => {
     const out = formatDeveloperInvestmentUnits(unitsPage());
-    expect(out).toContain("Units on offer in Osiedle Zielone (investment_id 41) | brand: Zielone Domy | Kraków; newest price list dated 2026-12-01.");
+    expect(out).toContain("Listed units in Osiedle Zielone (investment_id 41) | brand: Zielone Domy | Kraków; newest price list dated 2026-12-01.");
     expect(out).toContain("Buildings: Złota 5, Kraków; Złota 7, Kraków.");
     expect(out).toContain(`1. unit 12 | Złota 5, Kraków | 54.2 m² (declared) | rooms 3 | floor 2 | 689,000 PLN | 12,712 PLN/m² | +2.5% vs first price 672,000 PLN (2026-05-01), 2 changes | unit_id ${UNIT_ID_MOVED}`);
     expect(out).toContain("2. unit 12B | Złota 5, Kraków | 38 m² (derived) | rooms 2 | floor 0 | 456,000 PLN | 12,000 PLN/m² | price unchanged since 2026-06-03");
     expect(out).toContain("3. unit without a number | Złota 7, Kraków | area unknown | 9,800 PLN | price unchanged since 2026-05-01 | excluded from medians (ancillary)");
+  });
+
+  it("dates the header with the investment's own price list, not the corpus date, and prints no date without one", () => {
+    const investment = { ...unitsPage().investment!, price_list_date: "2026-10-30" };
+    for (const out of [formatDeveloperInvestmentUnits(unitsPage({ investment })), formatDeveloperInvestmentUnit(unitDetail({ investment }))]) {
+      expect(out.split("\n")[0]).toContain("; newest price list dated 2026-10-30.");
+      expect(out).not.toContain("2026-12-01");
+    }
+    for (const price_list_date of [null, undefined]) {
+      const undated = { ...investment, price_list_date };
+      for (const out of [formatDeveloperInvestmentUnits(unitsPage({ investment: undated })), formatDeveloperInvestmentUnit(unitDetail({ investment: undated }))]) {
+        expect(out.split("\n")[0]).not.toContain("price list dated");
+      }
+    }
   });
 
   it("prints a unit_id only for a unit whose price moved", () => {
@@ -7651,7 +7740,7 @@ describe("formatDeveloperInvestmentUnits", () => {
 
   it("says once that the prices are asking prices and a unit is never matched to a deed, as the last line", () => {
     const out = formatDeveloperInvestmentUnits(unitsPage());
-    const closing = "Asking prices from the developer's price list, not transaction prices; do not match a unit to a registered deed.";
+    const closing = "Asking prices from the developer's price list, not transaction prices; do not match a unit to a registered deed. Most price lists give no availability, so a listed unit may already be sold or reserved.";
     expect(out.trimEnd().split("\n").pop()).toBe(closing);
     expect(out.split(closing)).toHaveLength(2);
   });
@@ -7686,10 +7775,10 @@ describe("formatDeveloperInvestmentUnits", () => {
 
   it("states what a page beyond the last and an empty investment mean", () => {
     const beyond = formatDeveloperInvestmentUnits(unitsPage({ data: [], pagination: { page: 9, limit: 50, total: 120, pages: 3 }, units_total: 120 }));
-    expect(beyond).toContain("Page 9 is beyond the last page: 120 units on offer in 3 pages. Read page=1 to page=3.");
+    expect(beyond).toContain("Page 9 is beyond the last page: 120 units listed in 3 pages. Read page=1 to page=3.");
     expect(formatDeveloperInvestmentUnits(unitsPage({ data: [], pagination: { page: 2, limit: 50, total: 3, pages: 1 } }))).toContain("in 1 page. Read page=1.");
     const none = formatDeveloperInvestmentUnits(unitsPage({ data: [], pagination: { page: 1, limit: 50, total: 0, pages: 0 }, units_total: 0 }));
-    expect(none).toContain("No units on offer in the latest price lists of this investment.");
+    expect(none).toContain("No units listed in the latest price lists of this investment.");
   });
 
   it("sanitizes text from the price list and the investment header", () => {
@@ -7720,12 +7809,12 @@ describe("formatDeveloperInvestmentUnit", () => {
     const out = formatDeveloperInvestmentUnit(unitDetail());
     expect(out).toContain("Asking-price history of unit 12 in Osiedle Zielone (investment_id 41) | brand: Zielone Domy | Kraków; newest price list dated 2026-12-01.");
     expect(out).toContain("Złota 5, Kraków | 54.2 m² (declared) | rooms 3 | floor 2");
-    expect(out).toContain("Status: on offer.");
+    expect(out).toContain("Status: not stated in the price list.");
     expect(out).toContain("1. 2026-05-01 to 2026-07-10: 672,000 PLN, 12,400 PLN/m²");
     expect(out).toContain("2. 2026-07-10 to 2026-09-12: 679,000 PLN, 12,528 PLN/m²");
     expect(out).toContain("3. 2026-09-12 to now: 689,000 PLN, 12,712 PLN/m²");
     expect(out).toContain("2 price changes since the first price 672,000 PLN (2026-05-01): +2.5%; the latest took effect on 2026-09-12.");
-    expect(out.trimEnd().split("\n").pop()).toBe("Asking prices from the developer's price list, not transaction prices; do not match a unit to a registered deed.");
+    expect(out.trimEnd().split("\n").pop()).toBe("Asking prices from the developer's price list, not transaction prices; do not match a unit to a registered deed. Most price lists give no availability, so a listed unit may already be sold or reserved.");
   });
 
   it("says a unit that left the list is withdrawn, with the date, and lists the gaps in the offer", () => {

@@ -21,7 +21,6 @@ import {
 import type { CreditInfo } from "../api-client.js";
 import { formatCreditFooter } from "../credit-footer.js";
 import { deedRecordLayerEnabled } from "../free-tools.js";
-import { formatTransactionProperties } from "../deed-sheet/format.js";
 import {
   formatBuildingBreakdown,
   formatFloodBreakdown,
@@ -65,6 +64,14 @@ type TxLayer = (typeof TX_LAYERS)[number] | typeof DEED_LAYER;
 // Composed here instead of echoing the 503 body.
 const DEED_LAYER_DISABLED_MESSAGE =
   "The properties layer is not available right now. No credit was charged; the other layers of get_transaction_layer work as usual - please try this one again later.";
+
+// An API without the route answers 404 (an unknown id is a 200 there).
+const DEED_LAYER_OUTDATED_MESSAGE =
+  "The properties layer cannot be read from the API this server is connected to. No credit was charged; the other layers of get_transaction_layer work as usual - update the Cenogram MCP server or try this one again later.";
+
+// The sentence the API gives an unknown id; a locked answer carries no text and reads the same.
+const DEED_NOT_FOUND_TEXT =
+  "Transaction id not found: no transaction with this id is held, so there is no deed record to show. Copy the id from a search_transactions result.";
 
 // Some empty layer replies (planning, permits) do not open with "No ", so the line goes on every reply.
 async function transactionLayerReply(layer: TxLayer, txId: string, apiKey: string): Promise<string> {
@@ -126,7 +133,7 @@ async function transactionLayerBody(layer: TxLayer, txId: string, apiKey: string
     }
     case "properties": {
       const { data: res, creditInfo } = await getTransactionProperties(txId, apiKey);
-      return { text: formatTransactionProperties(res), creditInfo };
+      return { text: res.data?.sheet ?? DEED_NOT_FOUND_TEXT, creditInfo };
     }
   }
 }
@@ -183,6 +190,10 @@ properties = every property of the transaction with its share, price and objects
         if (error instanceof ApiHttpError && error.status === 503 && error.mode === "deed-record-disabled") {
           return { content: [{ type: "text" as const, text: DEED_LAYER_DISABLED_MESSAGE }], isError: true };
         }
+        // The route is new: only this layer reads it, and it answers an unknown id with 200, so a 404 is a missing route.
+        if (params.layer === DEED_LAYER && error instanceof ApiHttpError && error.status === 404) {
+          return { content: [{ type: "text" as const, text: DEED_LAYER_OUTDATED_MESSAGE }], isError: true };
+        }
         throw error;
       }
     }),
@@ -207,10 +218,10 @@ const PERMIT_OBJECT_CATEGORIES = [
 
 server.tool(
   "get_permits_in_area",
-  `List the building permits and works notifications registered since 2016 within a radius of a point - issued decisions only, matched through the parcel geometry we hold, which is near-complete but not the whole cadastre - to see what is being built nearby.
+  `List the building permits and works notifications registered since 2016 within a radius of a point - issued decisions only, located by parcel (parcel coverage is near-complete, not total) - to see what is being built nearby.
 Returns cases newest first, NOT nearest first (a permit and a notification for one investment are two cases), plus an aggregate by year and statutory object category over ALL matched cases (do not add it up across pages) with the permit/notification split and building volume. truncated = more cases than the limit: pass the returned cursor back with the same filters.
 Examples: apartment blocks → categories=[XIII]; drop utility-network noise (XXVI can be most of a list) → excludeCategories=[XXVI]; utility works as a sign that land is being serviced for development → categories=[XXVI]. For "how many / how much" pass aggregateOnly=true (same price). The list is by date: for what is closest use a smaller radiusKm (e.g. 0.3) instead of paging; radiusKm is 0.1–2 (default 2), for a wider area make several calls for neighbouring centres.
-Reading it: decision outcomes (granted or refused) are not held; notifications only where accepted without objection; pending cases not at all. Matching uses the parcel's current identifier and geometry, so cases filed before a split or merge may be missed, parcels without geometry are not searched and a number with a sheet segment may match less exactly. The answer states how many parcels we hold in the circle (0 = no data for the area) and the last refresh date (periodic, not live). A volume marked suspect stays in the sums. A short or empty list is never a statement that nothing is being built. A query over the time limit returns an error asking for a smaller radius.
+Reading it: decision outcomes (granted or refused) are not held; notifications only where accepted without objection; pending cases not at all. Cases filed before a split or merge may be missed, a number with a sheet segment may match less exactly; a [...] note on a row qualifies its location: verify it. The answer states how many parcels we hold in the circle (0 with no cases and no category filter = no data for these dates and works type) and the last refresh date (periodic, not live). A volume marked suspect stays in the sums. A short or empty list is never a statement that nothing is being built. A query over the time limit returns an error asking for a smaller radius.
 Coordinates: for a parcel use resolve_parcel (or resolve_parcel(prefix)); for a street list_parcels_in_area(location, street) and a returned row's centre point; otherwise from the user - never guess them.
 Cost: 5 API tokens per call, also for an empty list; each page is a separate call. Can be switched off for maintenance ("temporarily unavailable").`,
   {

@@ -10,6 +10,7 @@
       "building_number": "54",
       "building_storeys": null,
       "building_type": null,
+      "building_type_source": null,
       "buyer_type": 3,
       "centroid": {
         "coordinates": [
@@ -42,6 +43,7 @@
       "market_type": 1,
       "mpzp_designation": null,
       "mpzp_designations": null,
+      "municipality_name": null,
       "ownership_share": "1/1",
       "ownership_type": 6,
       "parcel_area": null,
@@ -51,6 +53,7 @@
       "parcel_id": null,
       "parcel_number": null,
       "parcel_source": "none",
+      "point_source": "unit",
       "price_gross": "520000.00",
       "price_m2_amount": "520000.00",
       "price_m2_amount_basis": "deed",

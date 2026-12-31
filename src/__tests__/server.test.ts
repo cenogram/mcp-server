@@ -84,7 +84,7 @@ describe("package version parity", () => {
   it("the CHANGELOG documents the version being shipped", () => {
     const version = readJson("package.json").version as string;
     const changelog = readFileSync(join(pkgRoot, "CHANGELOG.md"), "utf-8");
-    // bump.sh writes "## X.Y.Z - YYYY-MM-DD"; a bare "## X.Y.Z" is accepted too.
+    // Accept version headings with or without a release date.
     const heading = new RegExp(`^## ${version.replace(/\./g, "\\.")}( - .+)?$`, "m");
     expect(changelog).toMatch(heading);
   });
@@ -225,10 +225,7 @@ describe.skipIf(!hasDistBuild)("stdio server via symlink (npx scenario)", () => 
     } finally {
       await killAndWait(proc);
     }
-    // 30s timeout: spawn (node boot + dist load) under pre-push load (run_all.sh
-    // oversubscribes cores with 6+ suites) can exceed the 5s default; must also clear
-    // readResponse's internal 20s timeout (above) with a buffer. Mitigation, not a
-    // contention fix (serialization = out of scope).
+    // Allow time for process startup and a buffer beyond readResponse's 20s timeout.
   }, 30000);
 
   it("responds to initialize when run via symlink (like npx)", async () => {

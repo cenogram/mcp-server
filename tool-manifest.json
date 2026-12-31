@@ -59,7 +59,7 @@
               "other_nonresidential",
               "unknown"
             ],
-            "description": "Building type (PKOB); 'unknown' = none recorded."
+            "description": "Building type (KŚT); 'unknown' = none recorded."
           },
           "ownershipType": {
             "type": "array",
@@ -1494,7 +1494,7 @@
               "other_nonresidential",
               "unknown"
             ],
-            "description": "Building type (PKOB); 'unknown' = none recorded."
+            "description": "Building type (KŚT); 'unknown' = none recorded."
           },
           "ownershipType": {
             "type": "array",
@@ -1778,7 +1778,7 @@
               "other_nonresidential",
               "unknown"
             ],
-            "description": "Building type (PKOB); 'unknown' = none recorded."
+            "description": "Building type (KŚT); 'unknown' = none recorded."
           },
           "ownershipType": {
             "type": "array",
@@ -2032,7 +2032,7 @@
               "other_nonresidential",
               "unknown"
             ],
-            "description": "Building type (PKOB); 'unknown' = none recorded (NULL), any other value excludes such rows."
+            "description": "Building type (KŚT); 'unknown' = none recorded (NULL), any other value excludes such rows."
           },
           "ownershipType": {
             "type": "array",

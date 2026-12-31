@@ -46,9 +46,7 @@ describe("authErrorMessage", () => {
       expect(msg).toContain("CENOGRAM_API_KEY");
       expect(msg).not.toContain("/ustawienia");
     });
-    // This is the highest-volume signup link this package emits, and it is the only reason
-    // anyone can tell an arrival through it from an arrival through the REST API. The server
-    // sends its own signup URL tagged for REST callers; taking that one would erase the split.
+    // Keep the stdio source tag when the API provides a signup URL for REST callers.
     it("none: keeps its own source tag even when the API sends a signup URL", () => {
       const msg = authErrorMessage(401, "none", {
         signup_url: "https://cenogram.pl/api?src=api-401",

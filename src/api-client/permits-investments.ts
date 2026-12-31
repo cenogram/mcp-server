@@ -23,12 +23,14 @@ export interface PermitsAreaRecord extends PermitRecord {
   category_label?: string | null;
   volume_suspect?: boolean;
   distance_m?: number | null;
+  // cadastre | permit_register | sheet_inferred, open list: where the parcel behind distance_m was located.
+  parcel_location_source?: string | null;
 }
 
 // Envelope from GET /api/v1/permits/area. locked:true = no cases and no aggregate are
 // returned; the aggregate, denominator and freshness are null then. The aggregate
-// counts ALL matched cases, not only the returned list. parcels_in_radius is the denominator: 0 means
-// no matchable parcel there (missing data), not that nothing is being built.
+// counts ALL matched cases, not only the returned list. parcels_in_radius: 0 with zero cases and no category filter
+// means missing data, not that nothing is being built; 0 with cases is possible.
 export interface PermitsAreaResponse {
   locked: boolean;
   query: {
@@ -136,6 +138,7 @@ export interface DeveloperInvestmentRow {
   // price_list = first day in a price list in our data; registry = the day the investment was registered. Absent from older API versions.
   first_seen_source?: "price_list" | "registry" | null;
   last_seen: string | null;
+  price_list_date?: string | null;
   n_units: number;
   units_by_kind: DeveloperKindCounts;
   pm2_median: number | null;
@@ -251,6 +254,7 @@ export interface DeveloperUnitRow {
 
 export interface DeveloperUnitsInvestment {
   investment_id: number;
+  price_list_date?: string | null;
   name: string | null;
   brand: { id: string; name: string } | null;
   locality: string | null;

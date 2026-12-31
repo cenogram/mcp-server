@@ -134,7 +134,6 @@ vi.mock("../api-client.js", async () => {
   getTransactionLandslide: (...args: unknown[]) => mockGetTransactionLandslide(...args),
   getTransactionNature: (...args: unknown[]) => mockGetTransactionNature(...args),
   getTransactionProperties: (...args: unknown[]) => mockGetTransactionProperties(...args),
-  DEED_OBJECT_ID_FIELD: actual.DEED_OBJECT_ID_FIELD,
   getTransactionSurroundings: (...args: unknown[]) => mockGetTransactionSurroundings(...args),
   getTransactionRoads: (...args: unknown[]) => mockGetTransactionRoads(...args),
   getTransactionTransit: (...args: unknown[]) => mockGetTransactionTransit(...args),
@@ -469,7 +468,7 @@ describe("tool discovery", () => {
     const first = desc.split(/(?<=\.)\s/)[0] ?? "";
     expect(first, "first sentence lacks the since-2016 qualifier").toContain("since 2016");
     expect(first, "first sentence lacks the issued-decisions qualifier").toContain("issued decisions only");
-    expect(first, "first sentence lacks the partial-geometry qualifier").toContain("not the whole cadastre");
+    expect(first, "first sentence lacks the partial-coverage qualifier").toContain("coverage is near-complete, not total");
     expect(desc).toContain("0.1–2");
     expect(desc).toContain("temporarily unavailable");
     expect(desc).toContain("never guess");
@@ -4056,7 +4055,8 @@ describe("compact response size guard", () => {
     for (const c of sizeGuardCases()) {
       const base = PRE_DIET_COMPACT_CHARS[c.name];
       expect(base, `${c.name}: no pre-diet length recorded`).toBeDefined();
-      const len = (await runCase(c)).length;
+      // The historical comparison predates these extra fields; the absolute budget above counts them.
+      const len = (await runCase(c)).replace(/ \| (?:Function|gmina): [^|\n]*?(?= \| |\n|$)/g, "").length;
       expect(len, `${c.name}: ${len} vs ${base}`).toBeLessThanOrEqual(Math.floor(base! * 0.88));
       before += base!;
       after += len;
@@ -4705,7 +4705,7 @@ describe("list_developer_investments", () => {
 
     expect(mockGetDeveloperInvestmentUnits).toHaveBeenCalledWith({ investmentId: 41, page: undefined, limit: undefined }, "test-api-key");
     expect(mockGetDeveloperInvestments).not.toHaveBeenCalled();
-    expect(text).toContain("Units on offer in Osiedle Zielone (investment_id 41)");
+    expect(text).toContain("Listed units in Osiedle Zielone (investment_id 41)");
     expect(text).toContain("1. unit 12 |");
     expect(text).toContain("do not match a unit to a registered deed");
     expect(text).toContain("API tokens: 38 left (cost 10)");
@@ -4721,7 +4721,7 @@ describe("list_developer_investments", () => {
     const text = getTextContent(result);
     expect(result.isError).toBeFalsy();
     expect(text).toMatch(/^Note: teryt, radiusKm ignored - the units of one investment are read by investmentId alone\./);
-    expect(text).toContain("Units on offer in Osiedle Zielone");
+    expect(text).toContain("Listed units in Osiedle Zielone");
   });
 
   it("reads the price history of one unit by investmentId and unitId", async () => {
@@ -5744,13 +5744,13 @@ describe("get_transaction_layer nature", () => {
 
   // End-to-end version of the honesty fix: the envelope reaches the formatter, so an unchecked layer
   // cannot be narrated to a model as a verified absence of forest and protection.
-  it("empty + not_covered → says nothing was checked, not that there is nothing there", async () => {
+  it("empty + not_covered says checks are incomplete without claiming absence", async () => {
     mockGetTransactionNature.mockResolvedValueOnce(withCredits({ data: [], truncated: false, coverage: "not_covered" }));
 
     const result = await client.callTool({ name: "get_transaction_layer", arguments: { transaction_id: VALID_UUID, layer: "nature" } });
     const text = getTextContent(result);
 
-    expect(text).toContain("nothing was checked");
+    expect(text).toContain("We could not confirm that every parcel linked to this transaction was checked");
     expect(text).not.toContain("No forest within 2 km and no protected natural area overlaps");
   });
 
@@ -8633,7 +8633,7 @@ describe("empty-result filter echo", () => {
   });
 
   describe("parcelId note", () => {
-    const PARCEL_NOTE = "parcelId matches only the deed's main parcel; a sale recorded under another parcel of the same deed is not found this way. An empty answer does not show that no sale took place.";
+    const PARCEL_NOTE = "parcelId searches existing recorded parcel links and the representative parcel. An empty answer does not prove that no sale took place or that the recorded links are complete.";
     const parcelId = "146518_8.0108.27";
     const series = (total: number): YearSeriesSummary => ({
       ...emptySummary, total, by_year_period: { from: "2025-01-01", to: "2026-10-26" }, by_year: [],

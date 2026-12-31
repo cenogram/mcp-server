@@ -22,8 +22,10 @@ import { NON_READ_ONLY_TOOLS } from "./read-only-exceptions.js";
 // list_developer_investments now names the 30/90-day change, the unit mix by floor area and the first price list (+78 chars flag on): both flag-on budgets grow by that.
 // The search_transactions inline-note sentence names an inferred parcel_id (+43 chars measured): every budget grows by that.
 // Net growth of this change over the previous release: +844 chars flag on (1.3%), 0 flag off.
-const BUDGET_FLAG_OFF = 53_118;
-const BUDGET_FLAG_ON = 70_983;
+// The expanded workbook recipe and search guidance add 658 chars to each listing; keep the existing headroom.
+// Polish workbook values, provenance and completeness rules add exactly 331 chars per listing.
+const BUDGET_FLAG_OFF = 54_107;
+const BUDGET_FLAG_ON = 71_972;
 // tools/list alone (without instructions); the flag-on variant lists the experimental tools too.
 // Flag-off budget raised 48_100 -> 48_250 for the per-county floor numbering note (+131 chars measured).
 // Raised 48_250 -> 48_450 for the notes column of the spreadsheet recipe (+246 chars measured in the description).
@@ -34,8 +36,9 @@ const BUDGET_FLAG_ON = 70_983;
 // Flag-on raised 66_609 -> 66_625 for the get_price_spread marketType area sentence (+16 measured).
 // Flag-on raised 66_625 -> 66_703 for the list_developer_investments summary and row wording (+78 measured).
 // Flag-off raised 49_587 -> 49_630 and flag-on 66_703 -> 66_746 for the inferred parcel_id sentence (+43 measured).
-const TOOLS_BUDGET_FLAG_OFF = 49_630;
-const TOOLS_BUDGET_FLAG_ON = 66_746;
+// Flag-on raised 67_735 -> 67_769 for the user-requested spreadsheet recipe wording (+34 measured).
+const TOOLS_BUDGET_FLAG_OFF = 50_619;
+const TOOLS_BUDGET_FLAG_ON = 67_769;
 // Claude Code cuts `instructions` at this length, so anything past it never reaches the agent.
 const INSTRUCTIONS_LIMIT = 4096;
 // Measured 3_904 chars / 3_934 bytes with the flag, spreadsheet line included: a new line has to fit under the cap.

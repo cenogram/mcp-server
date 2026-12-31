@@ -13,6 +13,7 @@ export const UNIT_ID_PROFILE = "Hw4sycb-9g0u3P4ryFwIZg";
 export const INVESTMENT: DeveloperUnitsInvestment = {
   investment_id: 41, name: "Osiedle Zielone", brand: { id: "zielone", name: "Zielone Domy" }, locality: "Kraków",
   addresses: ["Złota 5, Kraków", "Złota 7, Kraków"], addresses_total: 2,
+  price_list_date: "2026-12-01",
 };
 
 const history = (over: Partial<DeveloperUnitRow["price_history"]> = {}): DeveloperUnitRow["price_history"] => ({

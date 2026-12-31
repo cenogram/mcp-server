@@ -50,6 +50,7 @@ function maximalRow(n: number): Transaction {
     mpzp_designation: "MN",
     mpzp_designations: ["MN", "MW", "U"],
     county_name: "Kraków",
+    municipality_name: "Kraków",
     voivodeship_name: "małopolskie",
     share_basis: "full",
     parcel_count: 3,

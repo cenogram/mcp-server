@@ -546,7 +546,7 @@ const OFFER_MARKET = {
 const INVESTMENT_ROW = {
   investment_id: 41, name: "Osiedle Zielone", brand: null, companies: [], locality: "Kraków", street: "Złota",
   centroid: [19.94512, 50.06143], distance_m: null, addresses_in_area: 1, addresses_total: 1,
-  first_seen: "2026-04-14", first_seen_source: "price_list", last_seen: "2026-10-30", n_units: 48, units_by_kind: { flat: 48, house: 0, unknown: 0 },
+  first_seen: "2026-04-14", first_seen_source: "price_list", last_seen: "2026-10-30", price_list_date: "2026-10-30", n_units: 48, units_by_kind: { flat: 48, house: 0, unknown: 0 },
   pm2_median: 15300, pm2_min: 13900, pm2_max: 17250,
   price_change: {
     d30: { from_pm2: 14820, to_pm2: 15300, pct: 3.2, from_date: "2026-10-01", to_date: "2026-10-30", n_addresses: 1 },

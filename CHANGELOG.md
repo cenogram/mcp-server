@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+## 0.36.0 - 2026-12-30
+
+- Empty parcel searches explain that recorded parcel links may be incomplete: no result does not prove that no sale took place.
+- Developer investment and unit replies use the investment's own price-list date when known, and label a fallback date as "last seen". Units are described as "listed"; a listed unit may already be sold or reserved, and an unstated status is shown as "not stated in the price list".
+- `list_developer_investments` (beta) includes a cooperative confirmed in the public register among an investment's companies. Earlier stdio package versions leave such entries out.
+- Empty flood, heritage, landslide, subsurface, transit and nature results distinguish incomplete checks from missing parcel links or an unknown transaction. Confirmed empty results keep their wording; server guidance explains that an empty answer may mean not checked yet.
+- The planning layer reports when some linked parcels have not yet been checked against the general plan.
+- Transaction rows include municipality and unit function in compact and full output, including spatial searches. Full rows retain county and voivodeship when the street or building number is missing; shared values appear under "All displayed rows:".
+- Spreadsheet guidance runs only when a spreadsheet or file is requested. It includes municipality, unit function, price per m², voivodeship, joined address, public parcel-map links, formatting and source details. It translates values and price-basis notes into Polish, flags prices covering another unit, keeps approximate numeric cells numeric with a note, leaves non-comparable prices per m² empty, and discloses narrowed or incomplete results. Deed signatures remain available through the web export with a paid plan.
+- `get_permits_in_area` lists more cases and marks locations taken from an application or inferred. With no parcels in the circle, it says "no data" only when no case matched either and no category filter is set, for the requested dates and works type.
+- `search_transactions` opens with guidance for questions about sale prices of flats, houses, plots, offices and halls in Poland.
+- The building-type description names the correct classification, KŚT instead of PKOB; accepted values and behaviour are unchanged.
+- The properties layer renames the columns "Pow. gruntu z aktu" and "Jednostka wg pliku" to "Pow. gruntu" and "Jednostka".
+- Transaction searches mark coordinates placed from the deed address when no parcel outline is available: "point from the deed address". Other point origins carry no tag; earlier stdio versions omit this note.
+
 ## 0.35.0 - 2026-12-15
 
 - Land sold whole together with a share in another property (typically an access road): price per m² can now divide the price of the wholly owned property stated in the deed instead of the price of the whole deed. `search_transactions`, `search_by_area` and `search_by_polygon` tag such a row `[from this property's price in the deed: …]`, also on land under 100 zł/m², where the zł/ha figure now divides the same amount as zł/m². The legend under compact rows says that a price/m² with no note naming a part of the price divides the whole deed price; `Price` stays the price of the whole deed. Some rows of such deeds now show no price/m², and land price/m² medians can differ from earlier answers. The values come from the API.

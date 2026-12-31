@@ -1,12 +1,11 @@
 import {
-  PROPERTY_TYPES, MARKET_TYPES, TRANSACTION_TYPES, OWNERSHIP_TYPES, PARTY_TYPES, LAND_USES,
+  PROPERTY_TYPES, MARKET_TYPES, TRANSACTION_TYPES, OWNERSHIP_TYPES, PARTY_TYPES, LAND_USES, UNIT_FUNCTIONS,
   PLAN_DESIGNATION_SOURCE_NOTE, MPZP_DESIGNATION_LABELS, MPZP_DESIGNATION_SENTINELS,
-  PARCEL_INFERRED_NOTE, PARCEL_OTHER_DEED_NOTE,
+  PARCEL_INFERRED_NOTE, PARCEL_OTHER_DEED_NOTE, POINT_ADDRESS_NOTE,
 } from "../mappings.js";
 import { oneLine as collapseToOneLine } from "../sanitize-input.js";
 
-// market_type is frequently NULL (not recorded in the deed). Render that as an explicit
-// "not classified" rather than a literal "Market null", which reads as a data bug to the model.
+// Render null or undefined as unclassified so missing values are not mistaken for a market type.
 export function marketLabel(marketType: number | null | undefined): string {
   if (marketType == null) return "Market: not classified in the deed";
   return MARKET_TYPES[marketType] || `Market ${marketType}`;
@@ -206,6 +205,8 @@ export interface FormattableFields {
   mpzp_designation?: string | null;
   mpzp_designations?: string[] | null;
   county_name?: string | null;
+  municipality_name?: string | null;
+  unit_function?: number | null;
   voivodeship_name?: string | null;
   share_basis?: "full" | "fraction" | "ambiguous" | null;
   // Provenance signals + raw deed fields. Signals drive computed-markers on
@@ -246,6 +247,8 @@ export interface FormattableFields {
   // landslide_assessed is plumbing, not surfaced.
   landslide_risk?: "landslide" | "threatened" | null;
   coordinates?: [number, number] | null;
+  // Where the point comes from (open enum). Only 'address' is annotated; absent on an older API.
+  point_source?: string | null;
 }
 
 // Values every displayed row shares; printed once in an "All displayed rows:" header and dropped from the rows.
@@ -255,6 +258,8 @@ interface CommonRowFields {
   transactionType?: number;
   market?: { value: number | null };
   district?: string;
+  municipality?: string;
+  unitFunction?: number;
 }
 
 function rowDistrict(f: FormattableFields): string | null {
@@ -271,6 +276,9 @@ export function commonRowFields(rows: FormattableFields[]): CommonRowFields {
   if (all((f) => f.market_type ?? null)) common.market = { value: first.market_type ?? null };
   const district = rowDistrict(first);
   if (district && all(rowDistrict)) common.district = district;
+  const municipality = oneLine(first.municipality_name);
+  if (municipality && all((f) => oneLine(f.municipality_name))) common.municipality = municipality;
+  if (first.unit_function != null && rows.every((f) => f.property_type === 4) && all((f) => f.unit_function)) common.unitFunction = first.unit_function;
   return common;
 }
 
@@ -281,6 +289,8 @@ export function commonRowsHeader(c: CommonRowFields, format: ResultFormat): stri
   if (c.transactionType != null) parts.push(`Transaction: ${label(TRANSACTION_TYPES[c.transactionType] || `Type ${c.transactionType}`)}`);
   if (c.market) parts.push(c.market.value == null && format === "compact" ? "market: not classified" : label(marketLabel(c.market.value)));
   if (c.district) parts.push(`district: ${c.district}`);
+  if (c.municipality) parts.push(`gmina: ${c.municipality}`);
+  if (c.unitFunction != null) parts.push(`Function: ${label(UNIT_FUNCTIONS[c.unitFunction] || `Function ${c.unitFunction}`)}`);
   return parts.length > 0 ? `All displayed rows: ${parts.join(" | ")}` : null;
 }
 
@@ -288,6 +298,11 @@ export function commonRowsHeader(c: CommonRowFields, format: ResultFormat): stri
 function formatLatLng(coordinates: [number, number] | number[]): string {
   const [lng, lat] = coordinates;
   return `${lat?.toFixed(4)},${lng?.toFixed(4)}`;
+}
+
+// The point of the row, tagged when it was placed from the deed address; a parcel or unit point carries none.
+function formatPoint(coordinates: [number, number], pointSource: unknown): string {
+  return `${formatLatLng(coordinates)}${pointSource === "address" ? ` [${POINT_ADDRESS_NOTE}]` : ""}`;
 }
 
 // Only a parcel we inferred is tagged: a deed or RCN-note link carries none.
@@ -300,12 +315,12 @@ export function formatTransactionCore(f: FormattableFields, common: CommonRowFie
   // Land use and plan designation of an inferred parcel may come from other deeds on it.
   const otherDeedTag = isInferredParcel(f.parcel_source) ? ` [${PARCEL_OTHER_DEED_NOTE}]` : "";
 
-  // Address with optional county/voivodeship
   const street = oneLine(f.street);
   const buildingNumber = oneLine(f.building_number);
   const streetAddr = [street, buildingNumber].filter(Boolean).join(" ");
   const district = common.district ? null : oneLine(f.district) || oneLine(f.city);
-  const region = [f.county_name ? `county: ${f.county_name}` : null, f.voivodeship_name ? `voivodeship: ${f.voivodeship_name}` : null].filter(Boolean).join(", ");
+  const municipality = common.municipality ? null : oneLine(f.municipality_name);
+  const region = [municipality ? `gmina: ${municipality}` : null, f.county_name ? `county: ${f.county_name}` : null, f.voivodeship_name ? `voivodeship: ${f.voivodeship_name}` : null].filter(Boolean).join(", ");
   const loc = street
     ? [streetAddr, district].filter(Boolean).join(", ")
     : [district, buildingNumber].filter(Boolean).join(" ");
@@ -315,6 +330,7 @@ export function formatTransactionCore(f: FormattableFields, common: CommonRowFie
   const approxTag = streetApprox ? " [street approximate — derived, not from deed]" : "";
   if (loc && region) parts.push(`${loc} (${region})${approxTag}`);
   else if (loc) parts.push(`${loc}${approxTag}`);
+  else if (region) parts.push(`(${region})`);
 
   // Metadata line
   const meta: string[] = [];
@@ -329,6 +345,7 @@ export function formatTransactionCore(f: FormattableFields, common: CommonRowFie
   // Transaction procedure (free market, auction, foreclosure, …) only when recorded.
   if (f.transaction_type != null && common.transactionType == null) meta.push(`Transaction: ${TRANSACTION_TYPES[f.transaction_type] || `Type ${f.transaction_type}`}`);
   if (!common.market) meta.push(marketLabel(f.market_type));
+  if (f.unit_function != null && common.unitFunction == null) meta.push(`Function: ${UNIT_FUNCTIONS[f.unit_function] || `Function ${f.unit_function}`}`);
   parts.push(meta.join(" | "));
 
   // Plan designation (MPZP), own line before the hazard blocks. Prefer the union over all parcels
@@ -458,7 +475,7 @@ export function formatTransactionCore(f: FormattableFields, common: CommonRowFie
     const vatNum = Number(f.vat);
     if (Number.isFinite(vatNum)) extra.push(`VAT (as recorded — rate % or amount): ${formatNumber(vatNum)}`);
   }
-  if (f.coordinates) extra.push(`Location: ${formatLatLng(f.coordinates)}`);
+  if (f.coordinates) extra.push(`Location: ${formatPoint(f.coordinates, f.point_source)}`);
   // Transaction id, last: unconditional now \u2014 feeds get_transaction_layer(id, "buildings") AND the
   // cenogram.pl deep link (#...&tx=<id>). Compact, after the human-readable fields.
   if (f.id) extra.push(`id: ${f.id}`);
@@ -491,6 +508,9 @@ export function formatTransactionCompact(f: FormattableFields, common: CommonRow
   if (typeLabel) fields.push(typeLabel.trim());
   if (f.transaction_type != null && common.transactionType == null) fields.push(`Transaction: ${shortLabel(TRANSACTION_TYPES[f.transaction_type] || `Type ${f.transaction_type}`)}`);
   if (!common.market) fields.push(f.market_type == null ? "market: not classified" : shortLabel(marketLabel(f.market_type)));
+  if (f.unit_function != null && common.unitFunction == null) fields.push(`Function: ${shortLabel(UNIT_FUNCTIONS[f.unit_function] || `Function ${f.unit_function}`)}`);
+  const municipality = common.municipality ? null : oneLine(f.municipality_name);
+  if (municipality) fields.push(`gmina: ${municipality}`);
 
   fields.push(`Price: ${formatPLN(toNum(f.price_gross))}`);
   if (f.usable_area_m2 != null) {
@@ -529,7 +549,7 @@ export function formatTransactionCompact(f: FormattableFields, common: CommonRow
   const streetApprox = street != null && (f.address_source === "approx_high" || f.address_source === "approx_low");
   if (loc) fields.push(`${loc}${streetApprox ? " [street approx.]" : ""}`);
 
-  if (f.coordinates) fields.push(formatLatLng(f.coordinates));
+  if (f.coordinates) fields.push(formatPoint(f.coordinates, f.point_source));
   if (f.parcel_id) {
     const mainTag = f.parcel_count != null && f.parcel_count >= 2 ? ` [main of ${f.parcel_count}]` : "";
     fields.push(`parcel_id: ${f.parcel_id}${mainTag}${isInferredParcel(f.parcel_source) ? ` [${PARCEL_INFERRED_NOTE}]` : ""}`);

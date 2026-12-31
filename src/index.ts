@@ -73,7 +73,7 @@ export function serverInstructions(): string {
     "- Parcels: resolve_parcel(parcelId|q|lat+lng|prefix) / list_parcels_in_area (teryt, location, bbox, circle or polygon; street narrows it) → get_parcel_report for all parcel data (preset=\"zoning\": plans only; \"mpzp\": local plans; \"land_class\": land and soil class), or search_transactions(parcelId) for its sales.",
     "- Estimates: estimate_value (apartment), estimate_land_value (plot or farmland).",
     "- Permits near a point: get_permits_in_area (coordinates from resolve_parcel or the user, never guessed; an empty list is no proof nothing is being built).",
-    "- Per-transaction detail: transaction_id from a search → get_transaction_layer(transaction_id, layer), one layer per call. Empty or null = nothing found, not proof of absence.",
+    "- Per-transaction detail: transaction_id from a search → get_transaction_layer(transaction_id, layer), one layer/call. Empty/null = nothing found or unchecked, not proof of absence.",
     "",
     "Data notes:",
     "- Price aggregates are market-based: fractional shares (share_basis=\"fraction\"), non-market deeds (non_auction, subsidized, public_purpose, foreclosure) and, for price/m², deeds priced with other property and not split are excluded; counts stay full.",

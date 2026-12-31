@@ -27,14 +27,27 @@ function planningParam(raw: number | string | null | undefined, unit: string): s
   return `${String(n)}${unit}`;
 }
 
+// API notes that only restate what this formatter prints; anything left over must reach the reader.
+const PLANNING_NOTES_ALREADY_SAID = [
+  "The municipality has an adopted general plan, but no planning-zone data covers these parcels in our sources yet.",
+  "Percentages are relative to the cadastral parcel geometry; zone and overlay percentages are independent — overlays (infill / downtown) may overlap base zones, so sums can exceed 100%.",
+];
+
+function planningExtraNote(note: string | null): string | undefined {
+  return PLANNING_NOTES_ALREADY_SAID.reduce((rest, said) => rest.replace(said, ""), note ?? "").trim() || undefined;
+}
+
 export function formatPlanningBreakdown(res: PlanningResponse): string {
   const { data, coverage, truncated } = res;
+  // The not_covered sentence below already says everything that note does.
+  const extraNote = coverage === "not_covered" ? undefined : planningExtraNote(res.note);
 
   // THREE-STATE (not the two-state hazard pattern). Empty data splits into two honest cases by
   // `coverage`, and NEITHER ever asserts the municipality has no general plan.
   if (data.length === 0) {
     if (coverage === "covered_no_data") {
-      return "This transaction's municipality has an adopted general plan (plan ogólny), but no planning-zone data covers these parcels in our sources yet.";
+      // A leftover note (unchecked parcels) replaces this sentence, which would read as a finding.
+      return extraNote ?? "This transaction's municipality has an adopted general plan (plan ogólny), but no planning-zone data covers these parcels in our sources yet.";
     }
     // 'not_covered' (also the fallback for an unknown/garbage id, which returns 200 + empty).
     return "No published general plan (plan ogólny) data is available for this transaction's municipality yet — this is NOT a statement that no plan exists. General plans are still being adopted across Poland, so coverage grows over time.";
@@ -121,6 +134,8 @@ export function formatPlanningBreakdown(res: PlanningResponse): string {
   if (truncated) {
     lines.push("", "Showing the first 500 rows (this transaction's land carries more zones/overlays).");
   }
+
+  if (extraNote) lines.push("", `Note: ${extraNote}`);
 
   // Interpretation guard: shares are measured against the cadastral parcel geometry, and overlay shares
   // are independent of base-zone shares (overlays may overlap zones), so the percentages need not sum to

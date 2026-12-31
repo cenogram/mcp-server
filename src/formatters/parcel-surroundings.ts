@@ -3,6 +3,7 @@ import type {
   PermitsResponse,
 } from "../api-client.js";
 import { oneLine, finiteMeasure, ROAD_INDICATOR_GLOSS, toNum } from "./shared.js";
+import { uncheckedTxLayerMessage } from "./tx-layer-empty.js";
 
 // ── Surroundings formatting (per-transaction, per-parcel) ──────────
 
@@ -148,18 +149,16 @@ export function formatRoads(res: RoadsBreakdownResponse): string {
 
 // ── Public transport access breakdown formatting (per-transaction, per-parcel) ──
 
-// Reminder that a missing mode in the breakdown below is a coverage gap, not a fact about the world — open
-// GTFS feeds cover cities and national rail, not every rural area or bus-only route. Shown once per
-// response so it isn't lost among the per-parcel lines.
+// Show the interpretation note once per response to keep it visible without repeating it for each parcel.
 const TRANSIT_COVERAGE_NOTE =
   "Note: distances are from open public-transport schedules (GTFS format); coverage is cities and national rail, not every rural area. A mode missing above means no stop of that mode was found within its distance cap — never read as 'no public transport access'.";
 
 export function formatTransitBreakdown(res: TransitBreakdownResponse): string {
   const { data, truncated } = res;
-  // TWO-STATE: empty covers both "no linked parcel has a stop within cap in any mode" and "unknown/garbage
-  // id" (REST returns 200 + [] for both). We NEVER assert "no transit access" — open GTFS feeds don't
-  // cover every rural area or bus-only route. One neutral message fits both without leaking which case it was.
+  // An unchecked empty result cannot establish an absence of nearby stops.
   if (data.length === 0) {
+    const unchecked = uncheckedTxLayerMessage(res);
+    if (unchecked) return unchecked;
     return `No public transport stop is recorded near this transaction's land in any mode (or the id was not found). ${TRANSIT_COVERAGE_NOTE}`;
   }
 

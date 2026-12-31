@@ -8,9 +8,8 @@ import type { Transaction, TransactionsResponse } from "../api-client.js";
 import { formatTransactionList } from "../formatters.js";
 import type { ResultFormat } from "../formatters/shared.js";
 import { PROPERTY_TYPES } from "../mappings.js";
-import { DEED_SHEET_SPEC, deedSheet } from "../deed-sheet/spec.js";
 import { registerTools } from "../tools.js";
-import { SHEET_COLUMNS, SHEET_COLUMNS_LEFT_OUT, sheetRecipe } from "../sheet-columns.js";
+import { SHEET_COLUMNS, SHEET_COLUMNS_LEFT_OUT, SHEET_NOTES, sheetRecipe } from "../sheet-columns.js";
 
 const id = (n: number): string => `5c0ffee0-0000-4000-8000-00000000000${n}`;
 
@@ -20,6 +19,7 @@ const unitRow: Transaction = {
   district: "Mokotów", street: "ul. Puławska", building_number: "15", city: "Warszawa",
   parcel_area: null, unit_function: 1, parcel_id: "146510_8.0501.12", parcel_number: "12",
   county_name: "Warszawa", voivodeship_name: "mazowieckie", share_basis: "full",
+  municipality_name: "Warszawa",
   ownership_type: 6, seller_type: 4, buyer_type: 3, vat: 23,
   centroid: { type: "Point", coordinates: [21.006, 52.2317] },
 };
@@ -61,12 +61,23 @@ const RESPONSE: TransactionsResponse = {
   pagination: { page: 1, limit: 10, total: 6, pages: 1 },
 };
 
+const GEO_URL = "https://mapy.geoportal.gov.pl/imap/Imgp_2.html?identifyParcel=";
+
 type Cell = string | number;
 const link = (n: number, lat: string, lng: string): string =>
   `https://cenogram.pl/ceny-transakcyjne?src=mcpstdio#v=1&lat=${lat}&lng=${lng}&z=16&tx=${id(n)}`;
-const NOTES = DEED_SHEET_SPEC.notes.price;
-// The row's own note about two records of one deed is not a cell of the sheet.
-const deedCells = { "Data aktu notarialnego": "2024-09-20", Sprzedający: "Local-government unit", Kupujący: "Legal person", "Cena transakcji brutto [zł]": 3_400_000, Uwagi: "" };
+const NOTES = SHEET_NOTES;
+const POLISH: Record<string, string> = {
+  "Free market": "Wolny rynek", "Secondary market": "Rynek wtórny", "Primary market": "Rynek pierwotny",
+  "Local-government unit": "Jednostka samorządu terytorialnego", "Legal person": "Osoba prawna", "Natural person": "Osoba fizyczna",
+  "Unit/Apartment": "Lokal", Land: "Grunt", "Unit ownership with appurtenant right": "Własność lokalu wraz z prawem związanym",
+  "Land ownership": "Własność gruntu", "Agricultural land": "Grunty rolne", Other: "Inne",
+  Residential: "Mieszkalna",
+};
+const polish = (value: Cell): Cell => typeof value === "string" ? POLISH[value] ?? value
+  .replace("street approximate — derived, not from deed", "ulica przybliżona, spoza aktu")
+  .replace("street approx.", "ulica przybliżona") : value;
+const deedCells = { "Data aktu notarialnego": "2024-09-20", Sprzedający: "Local-government unit", Kupujący: "Legal person", "Cena transakcji brutto [zł]": 3_400_000, Uwagi: NOTES.notComparable };
 
 // The cells a sheet built from the format="full" rows holds, row by row.
 const EXPECTED: Record<string, Cell>[] = [
@@ -112,6 +123,17 @@ const EXPECTED: Record<string, Cell>[] = [
   },
 ];
 
+const prices: Cell[] = [14240, "", "", "", 14240, ""];
+EXPECTED.forEach((row, i) => {
+  row["Cena za m² [zł/m²]"] = prices[i]!;
+  row["Województwo"] = "mazowieckie";
+  row.Gmina = RESPONSE.data[i]!.municipality_name ?? "";
+  row["Lokal: funkcja"] = RESPONSE.data[i]!.unit_function === 1 ? "Mieszkalna" : "";
+  row.Adres = [0, 4].includes(i) ? "ul. Puławska 15, Mokotów" : "Wawer";
+  row["Geoportal"] = GEO_URL + RESPONSE.data[i]!.parcel_id;
+  for (const header of Object.keys(row)) row[header] = polish(row[header]!);
+});
+
 // ── A reader of the formatted rows, one per column source ──────────────
 
 interface PrintedRow { text: string; common: string }
@@ -124,7 +146,7 @@ function printedRows(out: string): PrintedRow[] {
 const fields = (s: string): string[] => s.split(/ \| |\n\s*/);
 // Drops the Polish gloss of a label: "Unit/Apartment (Lokal)" -> "Unit/Apartment".
 const label = (s: string): string => s.replace(/ \([^)]*\)$/, "").trim();
-const num = (s: string): number => Number(s.replace(/\[[^\]]*\]|zł|m²|\s/g, "").replace(",", "."));
+const num = (s: string): number => Number(s.replace(/\[[^\]]*\]|≈|zł|m²|\s/g, "").replace(",", "."));
 const labelled = (s: string, name: string): string | null =>
   s.match(new RegExp(`(?:^|\\| |\\n\\s*)${name}: ([^|\\n]+)`))?.[1]?.trim() ?? null;
 const ownOrCommon = (r: PrintedRow, pick: (s: string) => string | null): string | null => pick(r.text) ?? pick(r.common);
@@ -142,13 +164,36 @@ const READERS: Record<string, (r: PrintedRow, permalink: string, format: ResultF
   Seller: (r) => label(labelled(r.text, "Seller") ?? ""),
   Buyer: (r) => label(labelled(r.text, "Buyer") ?? ""),
   Price: (r) => num(labelled(r.text, "Price")!),
+  "Price/m²": (r) => {
+    const type = label((ownOrCommon(r, typeField) ?? "").replace(/ \[.*$/, ""));
+    const value = labelled(r.text, "Price/m²");
+    if (!["Unit/Apartment", "Land"].includes(type) || !value || value.startsWith("not computed") || r.text.includes("price/m² not comparable")) return "";
+    return num(value.match(/^[~≈]?\s*([\d\s,.]+)/)?.[1] ?? "");
+  },
+  voivodeship: (r) => r.text.match(/voivodeship: ([^)]+)/)?.[1] ?? "",
+  gmina: (r) => r.text.match(/(?:\(|\| )gmina: ([^,)|\n]+)/)?.[1]?.trim() ?? labelled(r.common, "gmina") ?? "",
+  Function: (r) => label(ownOrCommon(r, (s) => labelled(s, "Function")) ?? ""),
+  "joined address": (r, _permalink, format) => {
+    if (format === "full") {
+      const address = r.text.split("\n")[0]!.replace(/^\d+\. /, "").replace(/\s*\((?:gmina|county|voivodeship): [^)]*\)/, "");
+      return [(/^Date:/.test(address) ? "" : address), labelled(r.common, "district")].filter(Boolean).join(", ");
+    }
+    const address = fields(r.text).slice(1).find((f) => !f.includes(": ") && !typeField(f) &&
+      !/^(Primary|Secondary) market|^fractional share|^\d+\.\d+,\d+\.\d+/.test(f));
+    return [address, labelled(r.common, "district")].filter(Boolean).join(", ");
+  },
+  [GEO_URL + "<parcel_id>"]: (r) => {
+    const value = labelled(r.text, "parcel_id") ?? "";
+    if (!value || /\[(?!main (?:parcel of|of) \d+\])/.test(value)) return "";
+    return GEO_URL + encodeURIComponent(value.split(" ")[0]!);
+  },
   "property type": (r) => {
     const f = ownOrCommon(r, typeField) ?? "";
     return f.includes("[") ? "" : label(f);
   },
   Ownership: (r) => labelled(r.text, "Ownership") ?? "",
   share: (r) => r.text.match(/(?:fractional share |Share: )(\d+\/\d+)/)?.[1] ?? "",
-  county: (r) => r.text.match(/\(county: ([^,)]+)/)?.[1] ?? "",
+  county: (r) => r.text.match(/(?:\(|, )county: ([^,)]+)/)?.[1] ?? "",
   parcel_id: (r) => {
     const v = labelled(r.text, "parcel_id") ?? "";
     return v.includes("[") ? "" : v;
@@ -171,13 +216,21 @@ const READERS: Record<string, (r: PrintedRow, permalink: string, format: ResultF
     const v = labelled(r.text, "Floor");
     return v == null ? "" : num(v);
   },
-  "Price, VAT": (r, _permalink, format) => {
+  "Price, VAT, Price/m²": (r, _permalink, format) => {
     const notes: string[] = [];
     const type = label((ownOrCommon(r, typeField) ?? "").replace(/ \[.*$/, ""));
     const price = num(labelled(r.text, "Price")!);
     if (price > 0 && price < 5000 && ["Unit/Apartment", "Building", "Developed land"].includes(type)) notes.push(NOTES.belowFloor);
     const market = label(ownOrCommon(r, (s) => fields(s).find((f) => /^(Primary|Secondary) market/.test(f)) ?? null) ?? "");
     if (format === "full" && market === "Primary market" && !r.text.includes("VAT (as recorded")) notes.push(NOTES.vatMissing);
+    for (const [basis] of r.text.matchAll(/\[from [^\]]*price[^\]]*\]/g)) {
+      notes.push(basis.replace("from this unit's price in the deed", "z ceny tego lokalu w akcie")
+        .replace("from this property's price in the deed", "z ceny tej nieruchomości w akcie")
+        .replace("from part of the deed price", "z części ceny aktu"));
+    }
+    if (r.text.includes("price/m² not comparable")) notes.push(NOTES.notComparable);
+    if (r.text.includes("deed price also covers another unit")) notes.push(NOTES.multiUnit);
+    if (labelled(r.text, "Price/m²")?.startsWith("≈ ") && READERS["Price/m²"]!(r, "", format) !== "") notes.push(NOTES.approximate);
     return notes.join("; ");
   },
   Permalink: (r, permalink) => {
@@ -186,6 +239,11 @@ const READERS: Record<string, (r: PrintedRow, permalink: string, format: ResultF
     return at && txId ? permalink.replace("<A>", at[1]!).replace("<B>", at[2]!).replace("<id>", txId) : "";
   },
 };
+
+for (const source of ["Transaction", "market", "Seller", "Buyer", "property type", "Ownership", "Land use", "Function", "joined address"]) {
+  const read = READERS[source]!;
+  READERS[source] = (...args) => polish(read(...args));
+}
 
 async function searchDescription(): Promise<string> {
   const server = new McpServer({ name: "sheet-columns", version: "1.0.0" });
@@ -200,35 +258,95 @@ async function searchDescription(): Promise<string> {
 
 // ── Tests ─────────────────────────────────────────────────────────────
 
-const specHeaders = deedSheet("tx").columns.map((c) => c.header);
 const listed = SHEET_COLUMNS.map((c) => c.header);
 
-describe("spreadsheet columns against the template spec", () => {
-  it("names template headers literally, in template order, with the Cenogram link before the notes", () => {
-    expect(listed.slice(-2)).toEqual(["Cenogram", "Uwagi"]);
-    const at = listed.filter((h) => h !== "Cenogram").map((h) => specHeaders.indexOf(h));
-    expect(at, "a header missing from the spec").not.toContain(-1);
-    expect(at).toEqual([...at].sort((a, b) => a - b));
-    expect(new Set(at).size).toBe(at.length);
+describe("spreadsheet columns", () => {
+  it("places both links before the notes and the joined address after the municipality", () => {
+    expect(listed.slice(-3)).toEqual(["Cenogram", "Geoportal", "Uwagi"]);
+    expect(listed.slice(listed.indexOf("Województwo"), listed.indexOf("Adres") + 1)).toEqual(["Województwo", "Powiat", "Gmina", "Adres"]);
   });
 
-  it("decides every template column: listed or left out, never both", () => {
-    const leftOut = SHEET_COLUMNS_LEFT_OUT.map((h) => specHeaders.indexOf(h));
-    expect(leftOut, "a left-out header missing from the spec").not.toContain(-1);
-    expect(leftOut).toEqual([...leftOut].sort((a, b) => a - b));
-    expect([...listed.filter((h) => h !== "Cenogram"), ...SHEET_COLUMNS_LEFT_OUT].sort()).toEqual([...specHeaders].sort());
-  });
-
-  it("leaves the price per m² and the VAT out of the recipe", () => {
-    for (const h of ["Cena za m² [zł/m²]", "VAT transakcji [zł]"]) {
+  it("copies price per m² but leaves VAT amounts out of the recipe", () => {
+    for (const h of ["VAT transakcji [zł]"]) {
       expect(SHEET_COLUMNS_LEFT_OUT).toContain(h);
       expect(sheetRecipe()).not.toContain(h);
     }
-    expect(SHEET_COLUMNS.filter((c) => c.header !== "Uwagi").map((c) => c.source).join(" ")).not.toMatch(/VAT|Price\/m/);
+    expect(SHEET_COLUMNS.find((c) => c.header === "Cena za m² [zł/m²]")?.rule).toContain("never divide or use zł/ha");
+    expect(SHEET_COLUMNS_LEFT_OUT).not.toContain("Cena za m² [zł/m²]");
+    expect(SHEET_COLUMNS_LEFT_OUT).not.toContain("Województwo");
   });
 
   it("has a reader for every column source", () => {
     for (const c of SHEET_COLUMNS) expect(READERS[c.source], c.source).toBeDefined();
+  });
+
+  it.each<ResultFormat>(["full", "compact"])("keeps price and parcel provenance in %s cells", (format) => {
+    const read = (tx: Transaction, source: string): Cell => {
+      const row = printedRows(formatTransactionList({ ...RESPONSE, data: [tx] }, null, undefined, undefined, format))[0]!;
+      return READERS[source]!(row, "", format);
+    };
+    for (const property_type of [2, 3]) {
+      expect(read({ ...unitRow, property_type }, "Price/m²")).toBe("");
+    }
+    expect(read({ ...unitRow, price_per_m2: null }, "Price/m²")).toBe("");
+    expect(read({ ...unitRow, price_m2_amount_basis: "unsplit" }, "Price/m²")).toBe("");
+    expect(read({ ...unitRow, price_m2_amount_basis: "unsplit" }, "Price, VAT, Price/m²")).toBe(NOTES.multiUnit);
+    const part = { ...landRow, share_basis: "full", price_per_m2: 75, price_per_m2_exact: 75, price_m2_amount_basis: "property", price_m2_amount: 90000 } as Transaction;
+    expect(read(part, "Price/m²")).toBe(75);
+    expect(read(part, "Price, VAT, Price/m²")).toBe("[z ceny tej nieruchomości w akcie: 90\u00a0000\u00a0zł]");
+    expect(read({ ...part, property_type: 4, price_m2_amount_basis: "unit" }, "Price, VAT, Price/m²")).toBe("[z ceny tego lokalu w akcie: 90\u00a0000\u00a0zł]");
+    expect(read({ ...part, price_m2_amount_basis: "future_basis" }, "Price, VAT, Price/m²")).toBe("[z części ceny aktu: 90\u00a0000\u00a0zł]");
+    const approximate = { ...part, price_m2_amount_basis: "deed", parcel_area_geom_corrected: true };
+    expect(read(approximate, "Price/m²")).toBe(75);
+    expect(read(approximate, "Price, VAT, Price/m²")).toBe(NOTES.approximate);
+    expect(read({ ...part, property_type_inferred: true }, "Price/m²")).toBe(75);
+    expect(read({ ...part, property_type: 4, property_type_reclassed: true }, "Price/m²")).toBe(75);
+    expect(read({ ...landRow, parcel_id: "146518_8.0108.27/2", parcel_count: 2 }, GEO_URL + "<parcel_id>")).toBe(GEO_URL + "146518_8.0108.27%2F2");
+    expect(read({ ...landRow, parcel_source: "location", parcel_count: 2 }, GEO_URL + "<parcel_id>")).toBe("");
+    expect(read({ ...landRow, parcel_id: null }, GEO_URL + "<parcel_id>")).toBe("");
+    const address = read({ ...unitRow, address_source: "approx_high" }, "joined address");
+    expect(address).toBe(format === "full" ? "ul. Puławska 15, Mokotów [ulica przybliżona, spoza aktu]" : "ul. Puławska 15, Mokotów [ulica przybliżona]");
+  });
+
+  it.each<ResultFormat>(["full", "compact"])("does not annotate an exact land price for its approximate per-ha conversion in %s", (format) => {
+    const tx = { ...landRow, share_basis: "full", price_per_m2: 75, price_per_m2_exact: 75, parcel_area_geom_corrected: false } as Transaction;
+    const row = printedRows(formatTransactionList({ ...RESPONSE, data: [tx] }, null, undefined, undefined, format))[0]!;
+    expect(labelled(row.text, "Price/m²")).toMatch(/^75.*\(≈ .*\/ha\)/);
+    expect(READERS["Price/m²"]!(row, "", format)).toBe(75);
+    expect(READERS["Price, VAT, Price/m²"]!(row, "", format)).toBe("");
+  });
+
+  it("retains the region alone and reads the common district instead of the date as the address", () => {
+    const text = formatTransactionList({ ...RESPONSE, data: [landRow, cheapLand] }, null, undefined, undefined, "full");
+    expect(text).toContain("All displayed rows:");
+    expect(text).toContain("district: Wawer");
+    expect(text).toContain("1. (county: Warszawa, voivodeship: mazowieckie)\n   Date: 2024-10-03");
+    const row = printedRows(text)[0]!;
+    expect(READERS["joined address"]!(row, "", "full")).toBe("Wawer");
+    expect(READERS.county!(row, "", "full")).toBe("Warszawa");
+    expect(READERS.voivodeship!(row, "", "full")).toBe("mazowieckie");
+  });
+
+  it("joins the common district to the street and leaves a missing address empty", () => {
+    const text = formatTransactionList({ ...RESPONSE, data: [unitRow, cheapUnit] }, null, undefined, undefined, "full");
+    expect(READERS["joined address"]!(printedRows(text)[0]!, "", "full")).toBe("ul. Puławska 15, Mokotów");
+    const missing = { ...landRow, district: null, city: null, county_name: null, voivodeship_name: null };
+    const row = printedRows(formatTransactionList({ ...RESPONSE, data: [missing] }, null, undefined, undefined, "full"))[0]!;
+    expect(row.text).toMatch(/^1\. Date:/);
+    expect(READERS["joined address"]!(row, "", "full")).toBe("");
+  });
+
+  it.each<ResultFormat>(["full", "compact"])("reads common municipality and function in %s without adding either to the address", (format) => {
+    const text = formatTransactionList({ ...RESPONSE, data: [unitRow, cheapUnit] }, null, undefined, undefined, format);
+    for (const row of printedRows(text)) {
+      expect(READERS.gmina!(row, "", format)).toBe("Warszawa");
+      expect(READERS.Function!(row, "", format)).toBe("Mieszkalna");
+      expect(READERS["joined address"]!(row, "", format)).toBe("ul. Puławska 15, Mokotów");
+    }
+    const missing = { ...unitRow, street: null, city: null, district: null, building_number: null };
+    const row = printedRows(formatTransactionList({ ...RESPONSE, data: [missing] }, null, undefined, undefined, format))[0]!;
+    expect(READERS.gmina!(row, "", format)).toBe("Warszawa");
+    expect(READERS["joined address"]!(row, "", format)).toBe("");
   });
 });
 
@@ -247,20 +365,35 @@ describe("search_transactions description", () => {
 
   it("states the row, cell-count, quoting, date, header, link and no-invention rules", () => {
     for (const rule of [
-      "unless the user asks for other columns",
-      "headers copied exactly,",
-      "one row per result row, never merge or sum rows",
-      "every row has exactly one cell per header",
-      "an empty cell still keeps its separator (tab, comma, semicolon or |), double-quote a cell containing it;",
+      'sheet "Transakcje", headers (header=field) in order',
+      "One row/result; never merge/sum",
+      "Keep empty cells/separators; quote cells with separators",
       "Data aktu notarialnego=date as YYYY-MM-DD;",
-      "Cenogram=Permalink of the row",
-      "empty cell when the field is not in the result",
-      "never invent or estimate",
+      "Cenogram=Permalink",
+      "Missing/unrecorded/unclassified: blank; never invent",
+      "Bold frozen header, filter, typed dates/numbers, clickable links",
+      'Sheet "O pliku": source "Rejestr Cen Nieruchomości (RCN), Cenogram", criteria, latest deed date',
+      "Cenogram computes price/m²",
+      "Sygnatura aktu: omit (absent here); paid cenogram.pl export",
+      "only Unit/Apartment or Land (ignore type tags)",
+      "blank if not computed/not comparable",
+      "/ → %2F; blank if [...] except main parcel/main of",
+      "translate [from … price …] tags",
+      NOTES.multiUnit,
+      NOTES.approximate,
+      '≈ before price/m² (not zł/ha): numeric cell, note',
+      NOTES.notComparable,
+      'if price/m² not comparable',
+      'street/number/district/city; omit (gmina/county/voivodeship); keep street approx. tag',
+      "Polish values, tags and notes",
+      'Disclose narrowing/truncation/omissions to user and "O pliku"',
+      "Use for what flats, houses, plots, offices and halls sold for in Poland",
+      "Only on spreadsheet/file request (after summaries too; user's columns win): fetch deeds, not medians",
     ]) expect(description).toContain(rule);
   });
 
-  it("keeps the recipe within 1450 chars", () => {
-    expect(sheetRecipe().length).toBeLessThanOrEqual(1450);
+  it("keeps the workbook recipe within 2252 chars", () => {
+    expect(sheetRecipe().length).toBeLessThanOrEqual(2252);
   });
 
   // Compact cells are the full ones minus the format="full" columns, so a non-full column is filled in both.

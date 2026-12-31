@@ -110,7 +110,7 @@ export function formatPriceStats(
       : period.kind === "custom"
         ? " A narrower range can leave a small place empty - widen or drop dateFrom/dateTo."
         : ' A shorter period can leave a small place empty - try period="all" for full history.';
-    // Period line first: the period is the likelier cause of an empty result than the name.
+    // Keep the requested period and its hint before the optional name-verification hint.
     return `${notFound}\nRequested period: ${describePeriod(rows, period)}.${hint}${verify ? `\n${verify.trim()}` : ""}`;
   }
 

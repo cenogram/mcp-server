@@ -42,13 +42,19 @@ function safeCursor(v: unknown): string | null {
   return typeof v === "string" && v.length <= 500 && /^[A-Za-z0-9_-]+$/.test(v) ? v : null;
 }
 
+// A location that is not a direct cadastre match is said on its row; other or missing values carry no tag.
+const PERMIT_LOCATION_TAGS = new Map([
+  ["permit_register", "[located by the parcel number in the application; the number may be out of date]"],
+  ["sheet_inferred", "[location inferred: number filed without its sheet; verify]"],
+]);
+
 // Defensive branch for a locked-response shape we do not expect.
 const PERMITS_AREA_LOCKED_MESSAGE =
   "Area permit data was not returned: this caller is not entitled to it (it is available to API-key and OAuth callers and to accounts on a paid plan or an active trial). Nothing was charged.";
 
 // Used only if the service omits its own note, so a result is never printed without a disclaimer.
 const PERMITS_AREA_FALLBACK_NOTE =
-  "Cases are building permits with an issued decision and notifications accepted without objection, registered since 2016 and matched through the parcel geometry we hold; pending cases and the outcome of a decision are not part of the data, so a short or empty list is never a statement that nothing is being built.";
+  "Cases are building permits with an issued decision and notifications accepted without objection, registered since 2016 and located by parcel; pending cases and the outcome of a decision are not part of the data, so a short or empty list is never a statement that nothing is being built.";
 
 export function dayOf(v: unknown): string | null {
   return typeof v === "string" && v ? (v.split("T")[0] ?? null) : null;
@@ -75,10 +81,16 @@ export function formatPermitsInArea(res: PermitsAreaResponse, opts: { continued?
     ].filter(Boolean).join("; ") + ".");
   }
 
-  if (parcels === 0) {
-    lines.push("Parcels we hold in this circle: 0. That is no data for this area, not an absence of permits; try a nearby centre point.");
+  // Under a category filter an empty answer is only "no match": the circle may hold other categories.
+  const categoryFiltered = kept !== null || removed !== null;
+  if (parcels === 0 && total > 0) {
+    lines.push("Parcels we hold in this circle: 0. The matched cases were located by the parcel number in their application.");
+  } else if (parcels === 0) {
+    lines.push(categoryFiltered
+      ? "Parcels we hold in this circle: 0. No case matched these filters; without the category filter there may be cases here."
+      : "Parcels we hold in this circle: 0. For these dates and works type that is no data for this area, not an absence of permits; try a nearby centre point.");
   } else if (parcels != null) {
-    lines.push(`Parcels we hold in this circle: ${parcels.toLocaleString("en-US")} (the base the cases are matched on).`);
+    lines.push(`Parcels we hold in this circle: ${parcels.toLocaleString("en-US")}.`);
   }
   const corpusAsOf = dayOf(res.corpus_coverage?.as_of);
   if (res.corpus_coverage) {
@@ -121,8 +133,11 @@ export function formatPermitsInArea(res: PermitsAreaResponse, opts: { continued?
         ? "The case list was not requested (aggregateOnly): the table above counts all matched cases. Call again without aggregateOnly for the list."
         : "No cases are listed here, but the table above counts all matched cases.");
     } else {
+      const noParcelsLine = categoryFiltered
+        ? "No cases listed: nothing matched these filters."
+        : "No cases listed: for these dates and works type we hold no parcel data for this circle.";
       lines.push("", parcels === 0
-        ? "No cases listed: we hold no parcel data for this circle."
+        ? noParcelsLine
         : "No cases matched in this window. That is not a statement that nothing is being built; see the note below.");
     }
   } else {
@@ -135,7 +150,8 @@ export function formatPermitsInArea(res: PermitsAreaResponse, opts: { continued?
       ? "The list is ordered by date, not by distance. ~N m is the distance from the centre of the circle to the parcel covered by the case (not to the building), rounded to 10 m; ~0 m means the point lies in or at the parcel. For what is closest, use a smaller radiusKm."
       : "The list is ordered by date, not by distance; for what is closest, use a smaller radiusKm.");
     data.forEach((r, i) => {
-      const cells = [permitDistanceCell(r.distance_m), ...permitCells(r as unknown as Record<string, unknown>)];
+      const tag = PERMIT_LOCATION_TAGS.get(r.parcel_location_source ?? "");
+      const cells = [permitDistanceCell(r.distance_m), ...permitCells(r as unknown as Record<string, unknown>), tag];
       lines.push(`${i + 1}. ${cells.filter(Boolean).join(" | ")}`);
     });
     if (res.truncated || res.pagination?.has_more === true) {
@@ -163,7 +179,7 @@ export const DEVELOPER_INVESTMENTS_MALFORMED_MESSAGE =
 
 // A result is never printed without it, and the order is no ranking.
 const DEVELOPER_INVESTMENTS_CLOSING =
-  "Prices are asking prices from developers' price lists, not transaction prices; the order of the list is not a ranking or an assessment of developers.";
+  "Prices are asking prices from developers' price lists, not transaction prices; the order of the list is not a ranking or an assessment of developers. Most price lists give no availability, so a listed unit may already be sold or reserved.";
 
 // Printed once under the table, only when a row shows the thing it explains.
 const DEVELOPER_CHANGE_NOTE =
@@ -226,8 +242,8 @@ function devAreaLabel(q: DeveloperInvestmentsResponse["query"]): string {
   return street ? `${base}, street ${street}` : base;
 }
 
-// Only a verified company form is shown (natural persons never reach this list); NIP and KRS are digits only, anything else is dropped.
-const DEVELOPER_COMPANY_FORMS = new Set(["spzoo", "sa", "psa"]);
+// Only a verified company or cooperative is shown (natural persons never reach this list); NIP and KRS are digits only, else dropped.
+const DEVELOPER_COMPANY_FORMS = new Set(["spzoo", "sa", "psa", "spoldzielnia"]);
 function devCompany(c: DeveloperInvestmentRow["companies"][number]): string | null {
   if (!c || typeof c.legal_form !== "string" || !DEVELOPER_COMPANY_FORMS.has(c.legal_form)) return null;
   const name = devText(c.name, 80);
@@ -314,7 +330,7 @@ function devRow(r: DeveloperInvestmentRow): string {
   if (typeof r.card_url === "string" && DEVELOPER_PAGE_URL_RE.test(r.card_url)) cells.push(`page: ${r.card_url}`);
 
   const kinds = devKinds(r.units_by_kind);
-  cells.push(`${plural(finiteOrNull(r.n_units) ?? 0, "unit")} on offer${kinds ? ` (${kinds})` : ""}`);
+  cells.push(`${plural(finiteOrNull(r.n_units) ?? 0, "unit")} listed${kinds ? ` (${kinds})` : ""}`);
   const median = finiteOrNull(r.pm2_median);
   const range = devRange(r.pm2_min, r.pm2_max);
   if (median != null) cells.push(`median ${plnWhole(median)} PLN/m²${range ? ` (range ${range})` : ""}`);
@@ -327,12 +343,13 @@ function devRow(r: DeveloperInvestmentRow): string {
   if (mix) cells.push(mix.text);
 
   const first = dayOf(r.first_seen);
-  const last = dayOf(r.last_seen);
+  const last = dayOf(r.price_list_date);
   if (first && last) {
     cells.push(r.first_seen_source === "price_list" ? `first price list ${first}, latest ${last}`
       : r.first_seen_source === "registry" ? `registered ${first} (not a price-list day), latest price list ${last}`
         : `in price lists ${first} to ${last}`);
-  } else if (last) cells.push(`last seen ${last}`);
+  } else if (last) cells.push(`price list dated ${last}`);
+  else if (dayOf(r.last_seen)) cells.push(`last seen ${dayOf(r.last_seen)}`);
 
   const inArea = finiteOrNull(r.addresses_in_area);
   const total = finiteOrNull(r.addresses_total);
@@ -388,7 +405,7 @@ export function formatDeveloperInvestments(res: DeveloperInvestmentsResponse, op
   if (s) {
     const kinds = devKinds(s.units_by_kind);
     lines.push(
-      `Area summary over all ${plural(finiteOrNull(s.n_investments) ?? 0, "investment")} in the area (not only this page): ${plural(finiteOrNull(s.n_units) ?? 0, "unit")} on offer${kinds ? ` (${kinds})` : ""}` +
+      `Area summary over all ${plural(finiteOrNull(s.n_investments) ?? 0, "investment")} in the area (not only this page): ${plural(finiteOrNull(s.n_units) ?? 0, "unit")} listed${kinds ? ` (${kinds})` : ""}` +
       (unnamedInSummary === 1
         ? "; 1 of the investments belongs to an unnamed developer (a natural person or a partnership), counted here but never listed."
         : unnamedInSummary > 1
@@ -438,7 +455,7 @@ export function formatDeveloperInvestments(res: DeveloperInvestmentsResponse, op
     data.forEach((r, i) => lines.push(`${i + 1}. ${devRow(r)}`));
     const notes = [
       data.some((r) => devChangeCell(r.price_change)?.hasValue) ? DEVELOPER_CHANGE_NOTE : null,
-      data.some((r) => r.first_seen_source === "price_list" && dayOf(r.first_seen) && dayOf(r.last_seen)) ? DEVELOPER_FIRST_PRICE_LIST_NOTE : null,
+      data.some((r) => r.first_seen_source === "price_list" && dayOf(r.first_seen) && dayOf(r.price_list_date)) ? DEVELOPER_FIRST_PRICE_LIST_NOTE : null,
       data.some((r) => devMixCell(r.unit_mix)?.hasBuckets) ? DEVELOPER_MIX_NOTE : null,
     ].filter((n): n is string => n !== null);
     if (notes.length > 0) lines.push("", ...notes);

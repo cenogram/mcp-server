@@ -42,7 +42,7 @@ export interface SpatialFeatureProperties {
   transaction_date: string | null;
   property_type: number;
   transaction_type?: number | null;
-  // Nullable: market_type is frequently missing (not recorded in the deed).
+  // Null preserves an unclassified market instead of assigning a market type.
   market_type: number | null;
   usable_area_m2: number | string | null;
   price_per_m2: number | string | null;
@@ -66,7 +66,10 @@ export interface SpatialFeatureProperties {
   parcel_number?: string | null;
   // See Transaction.parcel_source.
   parcel_source?: string | null;
+  // See Transaction.point_source.
+  point_source?: string | null;
   unit_function?: number | null;
+  municipality_name?: string | null;
   // See Transaction — main parcel vs union over all parcels (the filter matches the union).
   mpzp_designation?: string | null;
   mpzp_designations?: string[] | null;
